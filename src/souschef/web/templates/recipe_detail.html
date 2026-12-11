@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import plan_form, row, sheet, group_header, toast, day_label, picker %}
+{% from "macros.html" import cover, plan_form, progress, row, sheet, toast, day_label, picker %}
 {% set active = 'recipes' %}
 {% block title %}{{ recipe.title }} · SousChef{% endblock %}
 {% block content %}
-<main id="main">
+<main id="main" class="wide">
   {% if cooked %}
     {% if live_cook %}
       {{ toast("Pantry updated", "/recipes/" ~ recipe.id ~ "/cooks/" ~ live_cook.id ~ "/undo") }}
@@ -13,47 +13,65 @@
     {% endif %}
   {% endif %}
   {% if toast_message %}{{ toast(toast_message) }}{% endif %}
-  <h1>{{ recipe.title }}</h1>
-  <p class="meta">
-    {% if recipe.author %}{{ recipe.author }} · {% endif %}
-    serves {{ recipe.servings }}
-    {%- if recipe.total_minutes %} · {{ recipe.total_minutes }} min{% endif %}
-    {%- if recipe.times_cooked %} · cooked {{ recipe.times_cooked }}×{% endif %}
-    {%- if planned_on %} · planned {% for d in planned_on %}{% set when = day_label(d, today)|string %}{{ when|lower if when in ('Today', 'Tomorrow') else when }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}
-  </p>
-  {% if show_cooked_today %}
-  <div class="cooked-today">Cooked today · <form class="inline" method="post" action="/recipes/{{ recipe.id }}/cooks/{{ live_cook.id }}/undo"><button class="link" type="submit">Undo</button></form></div>
-  {% endif %}
+
+  {# Have / need for each matched line, worked out once for the rows and the progress bar. #}
+  {% set tally = namespace(have=0, total=0) %}
+  {% set state = {} %}
+  {% for line_row in rows %}
+    {% set r = line_row.req %}
+    {% if r and not (line_row.line and line_row.line.is_ignored) %}
+      {% set v = pantry.get(r.ingredient.id) %}
+      {% set have = v.quantity if v else 0 %}
+      {% set is_gone = r.ingredient.id in gone %}
+      {% set ok = not is_gone and (r.is_staple or (r.quantity > 0 and have >= r.quantity) or (r.quantity == 0 and have > 0)) %}
+      {% set _ = state.update({loop.index: ok}) %}
+      {% if not (r.is_optional and not ok) %}
+        {% set tally.total = tally.total + 1 %}
+        {% if ok %}{% set tally.have = tally.have + 1 %}{% endif %}
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+
+  <section class="recipe-hero">
+    {{ cover(recipe_cover(recipe), 120) }}
+    <div class="recipe-hero-body">
+      {% if recipe.is_archived %}<span class="badge">Archived</span>{% endif %}
+      <h1>{{ recipe.title }}</h1>
+      {% if recipe.author %}<p class="byline">By {{ recipe.author }}</p>{% endif %}
+      <dl class="stats">
+        <div class="stat"><dt>{{ icon('clock', 14) }}Time</dt><dd>{{ (recipe.total_minutes ~ ' min') if recipe.total_minutes else '—' }}</dd></div>
+        <div class="stat"><dt>{{ icon('users', 14) }}Serves</dt><dd>{{ recipe.servings }}</dd></div>
+        <div class="stat"><dt>{{ icon('history', 14) }}Cooked</dt><dd>{{ (recipe.times_cooked ~ '×') if recipe.times_cooked else 'Not yet' }}</dd></div>
+      </dl>
+      {% if planned_on %}
+        <p class="planned-line">{{ icon('calendar-days', 16) }}<span>planned {% for d in planned_on %}{% set when = day_label(d, today)|string %}{{ when|lower if when in ('Today', 'Tomorrow') else when }}{{ ', ' if not loop.last }}{% endfor %}</span></p>
+      {% endif %}
+      {% if show_cooked_today %}
+        <div class="cooked-today">{{ icon('circle-check', 16) }}Cooked today · <form class="inline" method="post" action="/recipes/{{ recipe.id }}/cooks/{{ live_cook.id }}/undo"><button class="link" type="submit">Undo</button></form></div>
+      {% endif %}
+      <div class="btn-row">
+        <a class="btn primary lg" href="/recipes/{{ recipe.id }}/cook">{{ icon('chef-hat', 18) }}Cook</a>
+        {{ plan_form(recipe, days, today, cook_servings) }}
+        <a class="btn" href="/recipes/{{ recipe.id }}/edit">{{ icon('pencil', 16) }}Edit</a>
+      </div>
+    </div>
+  </section>
 
   {% if saved %}
-    <div class="notice good spaced">
-      {{ icon('circle-check', 16) }}
-      <div>Saved. That line is now {{ saved }}.</div>
-    </div>
+    <div class="notice good">{{ icon('circle-check', 18) }}<div>Saved. That line is now {{ saved }}.</div></div>
   {% endif %}
   {% if notice %}
-    <div class="notice spaced">{{ icon('triangle-alert', 16) }}<div>{{ notice }}</div></div>
+    <div class="notice">{{ icon('triangle-alert', 18) }}<div>{{ notice }}</div></div>
   {% endif %}
   {% if match_error %}
-    <div class="notice bad spaced">{{ icon('triangle-alert', 16) }}<div>{{ match_error }}</div></div>
+    <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ match_error }}</div></div>
   {% endif %}
 
-  <div class="actions" style="margin-top:var(--sp-4)">
-    <a class="btn primary" href="/recipes/{{ recipe.id }}/cook">Cook</a>
-    {{ plan_form(recipe, days, today, cook_servings) }}
-    <a class="btn" href="/recipes/{{ recipe.id }}/edit">Edit</a>
-  </div>
-  <form class="stepper" method="post" action="/recipes/{{ recipe.id }}/servings" aria-label="Servings">
-    <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings - 1 }}" aria-label="Fewer servings"{% if cook_servings <= 1 %} disabled{% endif %}>−</button>
-    <span class="num">{{ cook_servings }}</span>
-    <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings + 1 }}" aria-label="More servings"{% if cook_servings >= max_servings %} disabled{% endif %}>+</button>
-    <span class="stepper-label">servings</span>
-  </form>
-
   {% if unmatched %}
-    <button type="button" class="notice spaced" data-sheet="needs-naming">
-      {{ icon('triangle-alert', 16) }}
+    <button type="button" class="notice" data-sheet="needs-naming">
+      {{ icon('circle-help', 18) }}
       <span>{{ unmatched }} {{ 'line needs' if unmatched == 1 else 'lines need' }} naming</span>
+      <span class="notice-go">{{ icon('chevron-right', 18) }}</span>
     </button>
     {% call sheet('needs-naming', 'Needs naming') %}
       {% set step = namespace(i=0) %}
@@ -62,15 +80,15 @@
           {% set step.i = step.i + 1 %}
           <section class="name-step">
             <p class="meta"><span class="num">{{ step.i }}</span> of <span class="num">{{ unmatched }}</span></p>
-            <p>{{ line_row.raw|fractions }}</p>
+            <p class="raw">{{ line_row.raw|fractions }}</p>
             <form method="post" action="/recipes/{{ recipe.id }}/match">
               <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
               {{ picker('name', 'This is', 'ingredient', submit='name', dialog='name-line-' ~ line_row.line.id) }}
-              <button class="primary" type="submit">Save</button>
+              <button class="primary block" type="submit">Save</button>
             </form>
             <form method="post" action="/recipes/{{ recipe.id }}/ignore">
               <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
-              <button type="submit">Ignore</button>
+              <button class="ghost block" type="submit">Ignore</button>
             </form>
           </section>
         {% endif %}
@@ -79,60 +97,74 @@
   {% endif %}
 
   <div class="recipe-body">
-  <section>
-  {{ group_header('Ingredients') }}
-  {% for line_row in rows %}
-    {% set r = line_row.req %}
-    {% if line_row.line and line_row.line.is_ignored %}
-      {{ row(line_row.raw|fractions, cls='ingredient-row') }}
-    {% elif r %}
-      {% set v = pantry.get(r.ingredient.id) %}
-      {% set have = v.quantity if v else 0 %}
-      {% set is_gone = r.ingredient.id in gone %}
-      {% set ok = not is_gone and (r.is_staple or (r.quantity > 0 and have >= r.quantity) or (r.quantity == 0 and have > 0)) %}
-      {% set chip %}
-        {%- if r.is_optional and not ok -%}
-          <span class="badge">optional</span>
-        {%- elif ok -%}
-          <span class="badge good">Have it</span>
-        {%- else -%}
-          <span class="badge warn">Missing</span>
-        {%- endif -%}
-      {% endset %}
-      {% set sub -%}
-        {%- if r.is_staple -%}
-          Always have
-        {%- elif r.is_vague -%}
-          amount unspecified
-        {%- else -%}
-          need <span class="num">{% if line_row.line and line_row.line.quantity is not none %}{{ line_row.line.quantity|quantity(r.ingredient, line_row.line.unit or none) }}{% else %}{{ r.quantity|quantity(r.ingredient) }}{% endif %}</span> · {% if is_gone and have > 0 %}have <span class="num">{{ have|stock(r.ingredient) }}</span>?{% elif have > 0 %}have <span class="num">{{ have|stock(r.ingredient) }}</span>{% else %}have none{% endif %}
-        {%- endif -%}
-      {%- endset %}
-      {{ row(r.raw_text|fractions, sub=sub, trail=chip, sheet='match-' ~ loop.index, cls='ingredient-row') }}
-      {% call sheet('match-' ~ loop.index, 'Change match') %}
-        <form method="post" action="/recipes/{{ recipe.id }}/match">
-          <input type="hidden" name="raw_text" value="{{ r.raw_text }}">
-          {{ picker('name', 'This is actually', 'ingredient', submit='name', dialog='match-pick-' ~ loop.index, shown=r.ingredient.name) }}
-          <button type="submit">Save</button>
-        </form>
-      {% endcall %}
-    {% else %}
-      {% set chip %}<span class="badge warn">Needs naming</span>{% endset %}
-      {{ row(line_row.raw|fractions, trail=chip, sheet='match-' ~ loop.index, cls='ingredient-row') }}
-      {% call sheet('match-' ~ loop.index, 'Needs naming') %}
-        <form method="post" action="/recipes/{{ recipe.id }}/match">
-          <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
-          {{ picker('name', 'This is', 'ingredient', submit='name', dialog='match-pick-' ~ loop.index) }}
-          <button type="submit">Save</button>
-        </form>
-      {% endcall %}
+  <section class="card ingredients-card" aria-labelledby="ingredients-title">
+    <div class="panel-head">
+      <h2 id="ingredients-title">Ingredients</h2>
+      <form class="stepper" method="post" action="/recipes/{{ recipe.id }}/servings" aria-label="Servings">
+        <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings - 1 }}" aria-label="Fewer servings"{% if cook_servings <= 1 %} disabled{% endif %}>−</button>
+        <span class="num">{{ cook_servings }}</span>
+        <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings + 1 }}" aria-label="More servings"{% if cook_servings >= max_servings %} disabled{% endif %}>+</button>
+        <span class="stepper-label">servings</span>
+      </form>
+    </div>
+    {% if tally.total %}
+      {{ progress(tally.have, tally.total, 'In your pantry', tally.have ~ ' of ' ~ tally.total) }}
     {% endif %}
-  {% endfor %}
+    {% for line_row in rows %}
+      {% set r = line_row.req %}
+      {% if line_row.line and line_row.line.is_ignored %}
+        {% set lead %}<span class="dot muted">{{ icon('minus', 14) }}</span>{% endset %}
+        {{ row(line_row.raw|fractions, lead=lead, cls='ingredient-row ignored') }}
+      {% elif r %}
+        {% set v = pantry.get(r.ingredient.id) %}
+        {% set have = v.quantity if v else 0 %}
+        {% set is_gone = r.ingredient.id in gone %}
+        {% set ok = state[loop.index] %}
+        {% set chip %}
+          {%- if r.is_optional and not ok -%}
+            <span class="badge">optional</span>
+          {%- elif ok -%}
+            <span class="badge good">Have it</span>
+          {%- else -%}
+            <span class="badge warn">Missing</span>
+          {%- endif -%}
+        {% endset %}
+        {% set lead %}<span class="dot {{ 'good' if ok else ('muted' if r.is_optional else 'warn') }}">{{ icon('check' if ok else 'plus', 14, 2.5) }}</span>{% endset %}
+        {% set sub -%}
+          {%- if r.is_staple -%}
+            Always have
+          {%- elif r.is_vague -%}
+            amount unspecified
+          {%- else -%}
+            need <span class="num">{% if line_row.line and line_row.line.quantity is not none %}{{ line_row.line.quantity|quantity(r.ingredient, line_row.line.unit or none) }}{% else %}{{ r.quantity|quantity(r.ingredient) }}{% endif %}</span> · {% if is_gone and have > 0 %}have <span class="num">{{ have|stock(r.ingredient) }}</span>?{% elif have > 0 %}have <span class="num">{{ have|stock(r.ingredient) }}</span>{% else %}have none{% endif %}
+          {%- endif -%}
+        {%- endset %}
+        {{ row(r.raw_text|fractions, sub=sub, lead=lead, trail=chip, sheet='match-' ~ loop.index, cls='ingredient-row') }}
+        {% call sheet('match-' ~ loop.index, 'Change match') %}
+          <form method="post" action="/recipes/{{ recipe.id }}/match">
+            <input type="hidden" name="raw_text" value="{{ r.raw_text }}">
+            {{ picker('name', 'This is actually', 'ingredient', submit='name', dialog='match-pick-' ~ loop.index, shown=r.ingredient.name) }}
+            <button class="primary block" type="submit">Save</button>
+          </form>
+        {% endcall %}
+      {% else %}
+        {% set chip %}<span class="badge warn">Needs naming</span>{% endset %}
+        {% set lead %}<span class="dot warn">{{ icon('circle-help', 14, 2.5) }}</span>{% endset %}
+        {{ row(line_row.raw|fractions, lead=lead, trail=chip, sheet='match-' ~ loop.index, cls='ingredient-row') }}
+        {% call sheet('match-' ~ loop.index, 'Needs naming') %}
+          <form method="post" action="/recipes/{{ recipe.id }}/match">
+            <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
+            {{ picker('name', 'This is', 'ingredient', submit='name', dialog='match-pick-' ~ loop.index) }}
+            <button class="primary block" type="submit">Save</button>
+          </form>
+        {% endcall %}
+      {% endif %}
+    {% endfor %}
   </section>
 
   {% if recipe.instructions %}
-  <section>
-    <h2>Method</h2>
+  <section class="card method-card" aria-labelledby="method-title">
+    <h2 id="method-title">Method</h2>
     <ol class="method">
       {% for step in recipe.instructions.split('\n\n') %}
         {% if step.strip() %}<li>{{ step }}</li>{% endif %}
@@ -142,18 +174,19 @@
   {% endif %}
   </div>
 
-  {% if recipe.source_url %}
-    <p class="note"><a href="{{ recipe.source_url }}" rel="noreferrer">Original recipe</a></p>
-  {% endif %}
-
-  {% if recipe.is_archived %}
-  <form method="post" action="/recipes/{{ recipe.id }}/restore" class="actions">
-    <button type="submit">Restore</button>
-  </form>
-  {% else %}
-  <form method="post" action="/recipes/{{ recipe.id }}/archive" class="actions">
-    <button type="submit">Archive</button>
-  </form>
-  {% endif %}
+  <div class="recipe-foot">
+    {% if recipe.source_url %}
+      <a class="btn ghost" href="{{ recipe.source_url }}" rel="noreferrer">{{ icon('external-link', 16) }}Original recipe</a>
+    {% else %}<span></span>{% endif %}
+    {% if recipe.is_archived %}
+    <form method="post" action="/recipes/{{ recipe.id }}/restore">
+      <button class="soft" type="submit">Restore</button>
+    </form>
+    {% else %}
+    <form method="post" action="/recipes/{{ recipe.id }}/archive">
+      <button class="ghost" type="submit">{{ icon('archive', 16) }}Archive</button>
+    </form>
+    {% endif %}
+  </div>
 </main>
 {% endblock %}

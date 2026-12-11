@@ -33,6 +33,7 @@ from souschef.models import CanonicalIngredient, Cook, EventReason, InventoryEve
 from souschef.models.base import Base
 from souschef.planning.next_step import readiness_chip, recipe_readiness
 from souschef.planning.shopping import build_shopping_list, is_package_count
+from souschef.web.look import aisle_look, location_look, recipe_cover, slug
 
 PLAN_DAYS = 10
 
@@ -298,6 +299,10 @@ templates.env.filters["shop_unit"] = purchase_form_unit
 templates.env.globals["recipe_readiness"] = recipe_readiness
 templates.env.globals["readiness_chip"] = readiness_chip
 templates.env.filters["fractions"] = _fractions
+templates.env.globals["recipe_cover"] = recipe_cover
+templates.env.globals["aisle_look"] = aisle_look
+templates.env.globals["location_look"] = location_look
+templates.env.filters["slug"] = slug
 
 
 logconfig.configure()

@@ -4,25 +4,29 @@
 {% from "macros.html" import add_units, package_size, picker, sheet %}
 {% set active = 'pantry' %}
 {% block content %}
-<main id="main" data-generated-at="{{ generated_at }}">
+<main id="main" class="wide" data-generated-at="{{ generated_at }}">
   <div class="page-head">
-    <h1>Pantry</h1>
+    <div>
+      <span class="eyebrow">What’s in your kitchen</span>
+      <h1>Pantry</h1>
+    </div>
+    <button type="button" class="btn primary" data-sheet="pantry-add">{{ icon('plus', 18) }}Add</button>
   </div>
 
   <div class="toolbar">
-    <form method="get" action="/pantry" class="field" role="search">
+    <form method="get" action="/pantry" class="search" role="search">
+      {{ icon('search', 18) }}
       <input name="q" value="{{ query }}" placeholder="Search pantry" inputmode="search" aria-label="Search pantry"
              autocomplete="off"
              hx-get="/pantry" hx-trigger="input changed delay:200ms, search"
              hx-target="#pantry-list" hx-swap="innerHTML" hx-push-url="true">
     </form>
-    <button type="button" class="btn" data-sheet="pantry-add">+ Add</button>
   </div>
 
-  {% call sheet('pantry-add', 'Add something', open=add_open, modal=not change) %}
+  {% call sheet('pantry-add', 'Add to pantry', open=add_open, modal=not change) %}
     <form method="post" action="/pantry/add" data-add-form data-unit-system="{{ user.unit_system or 'us' }}">
       <input type="hidden" name="q" value="{{ query }}">
-      {% if add_error %}<div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ add_error }}</div></div>{% endif %}
+      {% if add_error %}<div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ add_error }}</div></div>{% endif %}
       {{ picker('name', 'Ingredient', 'ingredient', add_name or '', submit='name') }}
       <div class="controls">
         <div class="field">
@@ -33,11 +37,11 @@
       </div>
       {{ add_units(unit_choices, 'u', add_unit or '', 'lb / cups / jar' if user.unit_system == 'us' else 'g / ml / jar') }}
       {{ package_size('pkg-qty', 'pkg-unit', package_word, package_caption, package_qty, package_unit, 'oz / lb / cups' if user.unit_system == 'us' else 'g / ml', package_word) }}
-      <button class="block" type="submit" name="again" value="1">Add another</button>
+      <button class="block soft" type="submit" name="again" value="1">{{ icon('plus', 18) }}Add another</button>
     </form>
   {% endcall %}
 
-  <div id="pantry-list" class="pantry-grid">
+  <div id="pantry-list" class="pantry-sections">
     {% include "pantry_list.html" %}
   </div>
 </main>

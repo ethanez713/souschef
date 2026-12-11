@@ -11,7 +11,7 @@
 {# Day-chip sheet that puts a recipe on the plan. `servings` is the batch to plan. #}
 {% macro plan_form(recipe, days, today, servings=none) %}
 {% set count = servings if servings is not none else (recipe.last_servings or recipe.servings) %}
-<button type="button" class="btn" data-sheet="plan-{{ recipe.id }}">Plan</button>
+<button type="button" class="btn" data-sheet="plan-{{ recipe.id }}">{{ icon('calendar-days', 18) }}Plan</button>
 {% call sheet('plan-' ~ recipe.id, 'Which day?') %}
 <form method="post" action="/plan/add">
   <input type="hidden" name="recipe_id" value="{{ recipe.id }}">
@@ -26,7 +26,7 @@
         </label>
       {% endfor %}
     </div>
-    <button class="primary" type="submit">Add to plan</button>
+    <button class="primary lg block" type="submit">Add to plan</button>
   </div>
 </form>
 {% endcall %}
@@ -40,7 +40,8 @@
    planned day, and comes back to `next` with an Undo toast. #}
 {% macro did_you_cook(entries, today, next) -%}
 {% if entries %}
-  {{ group_header('Did you cook this?') }}
+<section class="card section-card cooked-card">
+  {{ section_head('Did you cook this?', aisle_look('check first')) }}
   {% for e in entries %}
     {% set title %}<a href="/recipes/{{ e.recipe.id }}">{{ e.recipe.title }}</a>{% endset %}
     {% set trail %}
@@ -49,7 +50,7 @@
         <input type="hidden" name="servings" value="{{ e.servings }}">
         <input type="hidden" name="cooked_on" value="{{ e.plan_date.isoformat() }}">
         <input type="hidden" name="next" value="{{ next }}">
-        <button class="btn small" type="submit">Cooked</button>
+        <button class="btn small soft" type="submit">Cooked</button>
       </form>
       <form method="post" action="/plan/{{ e.id }}/skip" class="inline">
         <input type="hidden" name="next" value="{{ next }}">
@@ -58,15 +59,57 @@
     {% endset %}
     {{ row(title, sub=day_label(e.plan_date, today), trail=trail, cls='cooked-check') }}
   {% endfor %}
+</section>
 {% endif %}
 {%- endmacro %}
 
-{# One recipe suggestion as a hairline row: title and a readiness chip. #}
-{% macro suggestion_card(s) %}
-{% set chip_text = readiness_chip(s) %}
-{% set chip %}<span class="badge {{ 'good' if chip_text == 'Ready' else 'warn' }}">{{ chip_text }}</span>{% endset %}
-{{ row(s.recipe.title, trail=chip, href='/recipes/' ~ s.recipe.id) }}
-{% endmacro %}
+{# Generated cover art for a recipe without a photo: a palette hue and a food glyph. #}
+{% macro cover(look, size=48, badge='') -%}
+<div class="cover hue-{{ look.hue }}" aria-hidden="true">{{ icon(look.icon, size, 1.5) }}{% if badge %}<span class="cover-badge">{{ badge }}</span>{% endif %}</div>
+{%- endmacro %}
+
+{# A readiness tag: Ready, Missing N, Check N. #}
+{% macro readiness_badge(s) -%}
+{%- set chip_text = readiness_chip(s) -%}
+<span class="badge {{ 'good' if chip_text == 'Ready' else 'warn' }}">{{ chip_text }}</span>
+{%- endmacro %}
+
+{# One recipe as a store-style tile: cover with its readiness tag, title, time, gaps. #}
+{% macro recipe_card(s) -%}
+{%- set gaps = recipe_readiness(s) -%}
+<a class="recipe-card" href="/recipes/{{ s.recipe.id }}">
+  {{ cover(recipe_cover(s.recipe), 44, readiness_badge(s)) }}
+  <span class="recipe-card-body">
+    <span class="recipe-card-title">{{ s.recipe.title }}</span>
+    {%- if gaps %}<span class="recipe-card-sub">{{ gaps }}</span>{% endif -%}
+    {%- if s.recipe.total_minutes %}<span class="recipe-card-meta">{{ icon('clock', 14) }}{{ s.recipe.total_minutes }} min</span>{% endif -%}
+  </span>
+</a>
+{%- endmacro %}
+
+{# A department header: hue icon, then the group header. `look` comes from aisle_look / location_look. #}
+{% macro section_head(label, look, count=none, link='', href='') -%}
+<div class="section-head"><span class="section-icon hue-{{ look.hue }}" aria-hidden="true">{{ icon(look.icon, 20) }}</span>{{ group_header(label, count, link, href) }}</div>
+{%- endmacro %}
+
+{# Done of total, as a labelled bar. #}
+{% macro progress(done, total, label, right='') -%}
+{%- set pct = (100 * done / total) if total else 0 -%}
+<div class="progress">
+  <div class="progress-label"><span>{{ label }}</span>{% if right %}<span>{{ right }}</span>{% endif %}</div>
+  <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ total }}" aria-valuenow="{{ done }}" aria-label="{{ label|striptags }}"><span class="progress-fill" style="width: {{ '%.0f'|format(pct) }}%"></span></div>
+</div>
+{%- endmacro %}
+
+{# An empty state: an icon in a soft circle, a title, one line, then the caller's CTA. #}
+{% macro empty_state(glyph, title, text='') -%}
+<div class="empty">
+  <span class="empty-icon">{{ icon(glyph, 28) }}</span>
+  <p class="empty-title">{{ title }}</p>
+  {% if text %}<p>{{ text }}</p>{% endif %}
+  {{ caller() if caller else '' }}
+</div>
+{%- endmacro %}
 
 {# Name, a second line, and one amount box. `shown` is the prefill string the route
    compares, so it has to be the same text as the input. `next` returns there
@@ -84,7 +127,7 @@
     <input class="qty" name="quantity" type="number" step="any" inputmode="decimal" required
            value="{{ shown }}" aria-label="{{ ingredient.name }} ({{ label }})">
     <span class="qty-unit" title="{{ label }}">{{ label }}</span>
-    <button class="iconbtn bare" type="submit" aria-label="Save {{ ingredient.name }}">{{ icon('check', 18) }}</button>
+    <button class="iconbtn bare" type="submit" aria-label="Save {{ ingredient.name }}">{{ icon('check', 20) }}</button>
   {% endset %}
   {% set title %}{{ ingredient.name }}{% if mark %} {{ mark }}{% endif %}{% endset %}
   {{ row(title, sub=sub, trail=trail, name_sheet=name_sheet) }}
@@ -100,7 +143,7 @@
 {% set show_mark = status == 'probably gone' or v.certainty < 0.6 %}
 {% set sub -%}
 {%- if v.item.expires_on -%}expires {{ v.item.expires_on.strftime('%-d %b') }}{%- endif -%}
-{%- if status == 'use soon' -%}{% if v.item.expires_on %} · {% endif %}use soon{%- endif -%}
+{%- if status == 'use soon' -%}{% if v.item.expires_on %} · {% endif %}<span class="use-soon">use soon</span>{%- endif -%}
 {%- endset %}
 {% set mark = confidence_mark(v.certainty, status == 'probably gone') if show_mark else '' %}
 {% set sheet_id = 'pantry-' ~ v.ingredient.id %}
@@ -119,7 +162,7 @@
   <form method="post" action="/pantry/{{ v.ingredient.id }}/discard"
         hx-post="/pantry/{{ v.ingredient.id }}/discard" hx-target="#pantry-list" hx-swap="innerHTML">
     <input type="hidden" name="q" value="{{ query }}">
-    <button class="block danger" type="submit">Threw out</button>
+    <button class="block danger" type="submit">{{ icon('trash-2', 18) }}Threw out</button>
   </form>
   <form method="post" action="/pantry/{{ v.ingredient.id }}/floor"
         hx-post="/pantry/{{ v.ingredient.id }}/floor" hx-target="#pantry-list" hx-swap="innerHTML">
@@ -139,14 +182,14 @@
   <form method="post" action="/pantry/{{ v.ingredient.id }}/staple"
         hx-post="/pantry/{{ v.ingredient.id }}/staple" hx-target="#pantry-list" hx-swap="innerHTML">
     <input type="hidden" name="q" value="{{ query }}">
-    <button class="block" type="submit">Always have</button>
+    <button class="block soft" type="submit">Always have</button>
   </form>
 </div>
 {% endcall %}
 {% endmacro %}
 
 
-{# One list row: min 48 px, hairline divider. `href` makes it a link, `sheet` a button that opens
+{# One list row: min 56 px, inset divider. `href` makes it a link, `sheet` a button that opens
    the <dialog> with that id. `name_sheet` opens that dialog from the name only, so a lead
    control (the shop tick) stays outside the button. `lead` and `trail` take markup, `value`
    is right-aligned. #}

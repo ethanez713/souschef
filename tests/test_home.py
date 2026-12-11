@@ -198,7 +198,9 @@ def _plan(
 
 
 def _cook_anchors(html: str) -> list[tuple[str, str]]:
-    return re.findall(r'href="([^"]*?/cook[^"]*)"[^>]*>\s*([^<]*?)\s*</a>', html)
+    """Each Cook link and its text; an icon inside the link is not text."""
+    found = re.findall(r'href="([^"]*?/cook[^"]*)"[^>]*>(.*?)</a>', html, re.S)
+    return [(href, re.sub(r"<[^>]+>", "", label).strip()) for href, label in found]
 
 
 def _no_old_home(html: str) -> None:

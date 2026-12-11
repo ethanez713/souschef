@@ -1,4 +1,4 @@
-"""Contrast and type-scale floors for the design tokens (ds.css) and the app override (app.css)."""
+"""Contrast and type-scale floors for the design tokens (ds.css) and components (app.css)."""
 
 from __future__ import annotations
 
@@ -102,13 +102,10 @@ def test_foreground_tokens_clear_contrast_on_their_grounds(dark: bool) -> None:
     assert not failures, failures
 
 
-def test_app_type_scale_stays_readable() -> None:
-    declared = {
-        name: float(size)
-        for name, size in re.findall(
-            r"(--fs-[\w-]+)\s*:\s*(\d+(?:\.\d+)?)px", (STATIC / "app.css").read_text()
-        )
-    }
+def test_type_scale_stays_readable() -> None:
+    css = (STATIC / "ds.css").read_text() + (STATIC / "app.css").read_text()
+    sizes = re.findall(r"(--fs-[\w-]+)\s*:\s*(\d+(?:\.\d+)?)px", css)
+    assert sizes, "no --fs-* sizes declared"
+    declared = {name: float(size) for name, size in sizes}
     assert declared["--fs-body"] == 16
-    assert declared, "app.css declares no --fs-* sizes"
-    assert all(size >= 13 for size in declared.values()), declared
+    assert all(float(size) >= 13 for _, size in sizes), sizes

@@ -44,6 +44,10 @@ check, not an eighty-item audit.
   </tr>
 </table>
 
+The look borrows from grocery and cooking sites: aisle sections, basket progress and a
+checkout bar on the list; cover tiles, a servings scaler and numbered steps on recipes.
+The tokens and patterns are written down in [docs/DESIGN.md](docs/DESIGN.md).
+
 Captured on a phone from invented demo data: [`scripts/demo_data.py`](scripts/demo_data.py)
 fills a throwaway database.
 
@@ -146,6 +150,5 @@ exception.
 
 MIT. Copyright (c) 2026 Ethan Zhou. See [LICENSE](LICENSE).
 
-IBM Plex Mono, Instrument Sans, and Piazzolla, the fonts in
-`src/souschef/static/fonts/`, are under the SIL Open Font License 1.1. Their
+Fraunces and Figtree, the fonts in `src/souschef/static/fonts/`, are under the SIL Open Font License 1.1. Their
 license texts are in `THIRD_PARTY_LICENSES/`.

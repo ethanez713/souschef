@@ -86,8 +86,10 @@ def _purchase_base(ingredient: CanonicalIngredient, item: ShoppingListItem) -> f
 
 
 def _recipe_row(page: str, title: str) -> str:
-    start = page.index(f'class="list-row-title">{title}<')
-    return page[start : page.index("</a>", start)]
+    """The recipe card whose title is `title`, from its opening <a> to its </a>."""
+    at = page.index(f'class="recipe-card-title">{title}<')
+    start = page.rindex('<a class="recipe-card"', 0, at)
+    return page[start : page.index("</a>", at)]
 
 
 def _library(session: Session, user: User) -> None:
@@ -210,12 +212,12 @@ def test_a_recipe_row_names_what_is_missing(
     few = _recipe_row(page, "Garlic Bread")
     stew = _recipe_row(page, "Sunday Stew")
 
-    assert 'class="list-row-sub"' not in ready
+    assert 'class="recipe-card-sub"' not in ready
     assert 'class="badge good">Ready<' in ready
-    assert 'class="list-row-sub">garlic<' in few
+    assert 'class="recipe-card-sub">garlic<' in few
     assert 'class="badge warn">Missing 1<' in few
     assert (
-        'class="list-row-sub">garlic, yellow onion, chicken breast'
+        'class="recipe-card-sub">garlic, yellow onion, chicken breast'
         " +1 more · 1 needs naming<"
     ) in stew
     assert 'class="badge warn">Missing 5<' in stew

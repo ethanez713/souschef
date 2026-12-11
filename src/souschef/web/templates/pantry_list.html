@@ -1,41 +1,53 @@
 {% from "icons.html" import icon %}
 {# `with context` so the card's quantity filters see the signed-in user. A bare import does not. #}
-{% from "macros.html" import pantry_card, group_header, row, toast with context %}
+{% from "macros.html" import empty_state, pantry_card, row, section_head, toast with context %}
 {% if change %}{{ toast(change.message, '/pantry/undo/' ~ change.event_id, q=query, hx_inner='#pantry-list') }}{% elif note %}{{ toast(note) }}{% endif %}
 {% if level_error %}
-  <div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ level_error }}</div></div>
+  <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ level_error }}</div></div>
 {% endif %}
 {# One unit column width for the whole list keeps the boxes aligned; capped so a long noun ellipsizes. #}
 {% set widest = namespace(chars=2) %}
 {% for views in by_location.values() %}{% for v in views %}{% set widest.chars = [widest.chars, v.ingredient|unit_label(v.quantity)|length]|max %}{% endfor %}{% endfor %}
 {% for v in out or [] %}{% set widest.chars = [widest.chars, v.ingredient|unit_label(v.quantity)|length]|max %}{% endfor %}
 {% set unit_chars = [widest.chars, 7]|min %}
+{% if (by_location|length + (1 if out else 0)) > 1 %}
+<nav class="chip-row" aria-label="Pantry sections">
+  {% for location, views in by_location.items() %}
+    {% set look = location_look(location) %}
+    <a class="chip hue-{{ look.hue }}" href="#loc-{{ location }}"><span class="chip-dot">{{ icon(look.icon, 16) }}</span>{{ location.replace('_', ' ').title() }} <span class="chip-count">{{ views|length }}</span></a>
+  {% endfor %}
+  {% if out %}
+    <a class="chip hue-tomato" href="#loc-out"><span class="chip-dot">{{ icon('circle-alert', 16) }}</span>Out <span class="chip-count">{{ out|length }}</span></a>
+  {% endif %}
+</nav>
+{% endif %}
 {% for location, views in by_location.items() %}
-  <section class="row-group" style="--unit-chars: {{ unit_chars }}">
-    {{ group_header(location.replace('_', ' ').title()) }}
+  <section class="card section-card row-group" id="loc-{{ location }}" style="--unit-chars: {{ unit_chars }}">
+    {{ section_head(location.replace('_', ' ').title(), location_look(location), views|length) }}
     {% for v in views %}
       {{ pantry_card(v, freshness, query) }}
     {% endfor %}
   </section>
 {% endfor %}
 {% if out %}
-  <section class="row-group" style="--unit-chars: {{ unit_chars }}">
-    {{ group_header('Out') }}
+  <section class="card section-card row-group" id="loc-out" style="--unit-chars: {{ unit_chars }}">
+    {{ section_head('Out', location_look('out'), out|length) }}
     {% for v in out %}
       {{ pantry_card(v, freshness, query, amount='0') }}
     {% endfor %}
   </section>
 {% endif %}
 {% if staples %}
-  {% set chevron %}{{ icon('chevron-right', 18) }}{% endset %}
-  {{ row('Always have (' ~ staples ~ ')', trail=chevron, href='/settings', cls='pantry-always') }}
+  {% set chevron %}{{ icon('chevron-right', 20) }}{% endset %}
+  {% set lead %}{{ icon('sparkles', 20) }}{% endset %}
+  {{ row('Always have (' ~ staples ~ ')', sub='Salt, oil and other staples you never run out of', lead=lead, trail=chevron, href='/settings', cls='pantry-always') }}
 {% endif %}
 {% if not by_location and not out and not staples %}
-  <div class="empty">
-    {% if query %}
-      <p>Nothing in the pantry matches “{{ query }}”.</p>
-    {% else %}
-      <p>Nothing tracked yet.</p>
-    {% endif %}
-  </div>
+  {% if query %}
+    {% call empty_state('search', 'Nothing in the pantry matches “' ~ query ~ '”') %}{% endcall %}
+  {% else %}
+    {% call empty_state('refrigerator', 'Nothing tracked yet', 'Tick items off your shopping list, or add what you already have.') %}
+      <button type="button" class="btn primary" data-sheet="pantry-add">{{ icon('plus', 18) }}Add to pantry</button>
+    {% endcall %}
+  {% endif %}
 {% endif %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Shop · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import add_units, group_header, package_size, picker, row, sheet, sticky_bar, toast %}
+{% from "macros.html" import add_units, empty_state, group_header, package_size, picker, progress, row, section_head, sheet, sticky_bar, toast %}
 {% set active = 'shopping' %}
 
 {# Restock and hand-added lines are not recipe titles, so they get no "for" line. #}
@@ -9,7 +9,7 @@
 {% set why = it.driven_by or '' %}
 {% set for_recipes = '' if why in ['added by you', 'running low'] else why %}
 {% set lead %}
-<button type="submit" class="tick" aria-pressed="{{ 'true' if it.is_checked else 'false' }}" aria-label="{{ it.label }}">{{ icon('check', 16) }}</button>
+<button type="submit" class="tick" aria-pressed="{{ 'true' if it.is_checked else 'false' }}" aria-label="{{ it.label }}">{{ icon('check', 16, 3) }}</button>
 {% endset %}
 {% set amount %}{% if qty %}<span class="num">{{ qty }}</span>{% endif %}{% endset %}
 {% set need = it|shop_need %}
@@ -32,10 +32,10 @@
 {% call sheet('shop-item-' ~ it.id, it.label, open=(amount_for == it.id or name_for == it.id)) %}
   {% if need or note %}<p class="sheet-need">{% if need %}{{ need }}{% endif %}{% if need and note %} · {% endif %}{% if note %}{{ note }}{% endif %}</p>{% endif %}
   {% if amount_error and amount_for == it.id %}
-    <div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ amount_error }}</div></div>
+    <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ amount_error }}</div></div>
   {% endif %}
   {% if name_error and name_for == it.id %}
-    <div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ name_error }}</div></div>
+    <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ name_error }}</div></div>
   {% endif %}
   <div class="sheet-actions">
     {% if needs_name %}
@@ -47,7 +47,7 @@
     {% else %}
     <form method="post" action="/shopping/item/{{ it.id }}/have"
           hx-post="/shopping/item/{{ it.id }}/have" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
-      <button class="block primary" type="submit">Have it</button>
+      <button class="block primary" type="submit">{{ icon('check', 18) }}Have it</button>
     </form>
     <form method="post" action="/shopping/item/{{ it.id }}/amount"
           hx-post="/shopping/item/{{ it.id }}/amount" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
@@ -66,7 +66,7 @@
     {% endif %}
     <form method="post" action="/shopping/item/{{ it.id }}/skip"
           hx-post="/shopping/item/{{ it.id }}/skip" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
-      <button class="block danger" type="submit">Remove</button>
+      <button class="block danger" type="submit">{{ icon('trash-2', 18) }}Remove</button>
     </form>
   </div>
 {% endcall %}
@@ -88,7 +88,7 @@
   {% if unknown %}
   <form method="post" action="/shopping/check/{{ ingredient.id }}/have" class="inline"
         hx-post="/shopping/check/{{ ingredient.id }}/have" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
-    <button class="btn small" type="submit">Have it</button>
+    <button class="btn small soft" type="submit">Have it</button>
   </form>
   <form method="post" action="/shopping/check/{{ ingredient.id }}/need" class="inline"
         hx-post="/shopping/check/{{ ingredient.id }}/need" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
@@ -97,7 +97,7 @@
   {% else %}
   <form method="post" action="/shopping/check/{{ ingredient.id }}/still" class="inline"
         hx-post="/shopping/check/{{ ingredient.id }}/still" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
-    <button class="btn small" type="submit">Still right</button>
+    <button class="btn small soft" type="submit">Still right</button>
   </form>
   {% endif %}
 {% endset %}
@@ -107,7 +107,7 @@
 </div>
 {% call sheet('check-' ~ ingredient.id, ingredient.name, open=(check_for == ingredient.id)) %}
   {% if check_error and check_for == ingredient.id %}
-    <div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ check_error }}</div></div>
+    <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ check_error }}</div></div>
   {% endif %}
   <div class="sheet-actions">
     {% if unknown %}
@@ -144,10 +144,13 @@
 {% endmacro %}
 
 {% block content %}
-<main id="main" data-generated-at="{{ generated_at }}">
+<main id="main" class="wide" data-generated-at="{{ generated_at }}">
   <div class="page-head">
-    <h1>Shopping list</h1>
-    <button type="button" class="btn" data-sheet="shop-add">+ Add</button>
+    <div>
+      <span class="eyebrow">Your basket</span>
+      <h1>Shopping list</h1>
+    </div>
+    <button type="button" class="btn primary" data-sheet="shop-add">{{ icon('plus', 18) }}Add item</button>
   </div>
   <p id="install-nudge" class="install-nudge" hidden>
     <button type="button" class="btn" id="install-action">Install for offline use</button>
@@ -157,15 +160,36 @@
   <div id="shop-list">
   {% if shop_toast %}{{ toast(shop_toast.message, shop_toast.undo, shop_toast.extra_label, shop_toast.extra_action, '#shop-list', return_to=shop_toast.return_to, undo_fields=shop_toast.fields) }}{% endif %}
   {% if add_error %}
-    <div class="notice bad spaced">{{ icon('triangle-alert', 16) }}<div>{{ add_error }}</div></div>
+    <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ add_error }}</div></div>
   {% endif %}
 
   {% if items or check_rows %}
-    <p class="meta">Shopping · {{ shopping_list.covers_from.strftime('%-d %b') }}–{{ shopping_list.covers_to.strftime('%-d %b') }} · <span class="num">{{ to_get }}</span> to get</p>
+    {% set listed = namespace(n=0) %}
+    {% for aisle_items in by_aisle.values() %}{% set listed.n = listed.n + aisle_items|length %}{% endfor %}
+    {% set total = listed.n + basket|length %}
+    <section class="card basket-summary">
+      <p class="meta">Shopping · {{ shopping_list.covers_from.strftime('%-d %b') }}–{{ shopping_list.covers_to.strftime('%-d %b') }} · <span class="num">{{ to_get }}</span> to get</p>
+      {% if total %}
+        <div class="spaced">{{ progress(basket|length, total, 'In basket', basket|length ~ ' of ' ~ total) }}</div>
+      {% endif %}
+    </section>
+
+    {% if check_rows or by_aisle|length > 1 %}
+    <nav class="chip-row" aria-label="Aisles">
+      {% if check_rows %}
+        <a class="chip hue-saffron" href="#check-first"><span class="chip-dot">{{ icon('list-checks', 16) }}</span>Check first <span class="chip-count">{{ check_rows|length }}</span></a>
+      {% endif %}
+      {% for aisle, aisle_items in by_aisle.items() %}
+        {% set look = aisle_look(aisle) %}
+        <a class="chip hue-{{ look.hue }}" href="#aisle-{{ aisle|slug }}"><span class="chip-dot">{{ icon(look.icon, 16) }}</span>{{ aisle }} <span class="chip-count">{{ aisle_items|length }}</span></a>
+      {% endfor %}
+    </nav>
+    {% endif %}
 
     {% if check_rows %}
-    <section id="check-first">
-      {{ group_header('Check first', check_rows|length) }}
+    <section id="check-first" class="card section-card check-panel">
+      {{ section_head('Check first', aisle_look('check first'), check_rows|length) }}
+      <p class="lede">A quick look in the cupboard decides whether these go on the list.</p>
       {% for check in check_rows %}
         {{ check_row(check) }}
       {% endfor %}
@@ -173,16 +197,20 @@
     {% endif %}
 
     {% if items %}
+    <div class="aisles">
     {% for aisle, aisle_items in by_aisle.items() %}
-      {{ group_header(aisle, aisle_items|length) }}
-      {% for it in aisle_items %}
-        {{ shop_row(it, it|shop_qty) }}
-      {% endfor %}
+      <section class="card section-card" id="aisle-{{ aisle|slug }}">
+        {{ section_head(aisle, aisle_look(aisle), aisle_items|length) }}
+        {% for it in aisle_items %}
+          {{ shop_row(it, it|shop_qty) }}
+        {% endfor %}
+      </section>
     {% endfor %}
+    </div>
 
     {% if basket %}
-      <details class="group basket" open>
-        <summary>{{ group_header('In basket', basket|length) }}</summary>
+      <details class="card section-card group basket" open>
+        <summary>{{ section_head('In basket', aisle_look('in basket'), basket|length) }}</summary>
         {% for it in basket %}
           {{ shop_row(it, it|shop_qty) }}
         {% endfor %}
@@ -203,15 +231,14 @@
 
     <pre id="shop-plain" class="shop-plain" hidden>{{ copy_text }}</pre>
     <div class="actions no-print">
-      <button type="button" data-copy-target="shop-plain">Copy list</button>
+      <button type="button" data-copy-target="shop-plain">{{ icon('copy', 18) }}Copy list</button>
     </div>
   {% elif has_plan %}
-    <p class="empty-line">Nothing to buy — the pantry covers this week’s plan.</p>
+    {% call empty_state('circle-check', 'Nothing to buy', 'The pantry covers this week’s plan.') %}{% endcall %}
   {% else %}
-    <div class="empty-line">
-      <p>No list yet. It is built from your meal plan.</p>
-      <a class="btn primary" href="/plan">Plan some meals</a>
-    </div>
+    {% call empty_state('shopping-basket', 'No list yet', 'It is built from your meal plan.') %}
+      <a class="btn primary" href="/plan">{{ icon('calendar-days', 18) }}Plan some meals</a>
+    {% endcall %}
   {% endif %}
 
   </div>

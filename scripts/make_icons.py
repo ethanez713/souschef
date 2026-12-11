@@ -35,7 +35,6 @@ HANDLE_TUCK = 0.018
 HANDLE_H = 0.056
 
 LIGHT_SELECTOR = ':root,[data-theme="light"]'
-DARK_SELECTOR = ':root[data-theme="dark"]'
 
 
 def _blocks(css: str) -> list[tuple[str, str]]:
@@ -57,10 +56,10 @@ def _blocks(css: str) -> list[tuple[str, str]]:
 
 
 def _tokens(css: str) -> dict[str, str]:
-    """Light theme, then dark, so a var() chain resolves the way the dark page does."""
+    """The light theme: the icon is the header's brand mark, a white pot on basil green."""
     tokens: dict[str, str] = {}
     for selector, body in _blocks(css):
-        if selector.startswith((LIGHT_SELECTOR, DARK_SELECTOR)):
+        if selector.startswith(LIGHT_SELECTOR):
             found = re.findall(r"(--[\w-]+)\s*:\s*([^;]+)", body)
             tokens.update({name: value.strip() for name, value in found})
     return tokens
@@ -85,9 +84,9 @@ def _rgb(value: str) -> tuple[int, int, int]:
 
 
 def palette() -> tuple[tuple[int, int, int], tuple[int, int, int]]:
-    """Dark-theme --accent on --bg-app."""
+    """--on-accent (the pot) on --accent (the ground)."""
     tokens = _tokens(DS_CSS.read_text())
-    return _rgb(_resolve(tokens, "--accent")), _rgb(_resolve(tokens, "--bg-app"))
+    return _rgb(_resolve(tokens, "--on-accent")), _rgb(_resolve(tokens, "--accent"))
 
 
 def _box(canvas: int, x: float, y: float, w: float, h: float) -> list[int]:

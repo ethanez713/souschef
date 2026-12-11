@@ -1,50 +1,58 @@
 {% extends "base.html" %}
+{% from "icons.html" import icon %}
 {% from "macros.html" import row, sheet, sticky_bar %}
 {% set active = 'recipes' %}
 {% block title %}Cook {{ recipe.title }} · SousChef{% endblock %}
 {% block content %}
 <main id="main" data-cook>
-  <h1>{{ recipe.title }}</h1>
-  {% set prev = servings - 1 if servings > 1 else 1 %}
-  {% set nxt = servings + 1 if servings < max_servings else servings %}
-  <div class="stepper" role="group" aria-label="Servings">
-    <a class="btn stepper-btn" data-step="-1" aria-label="Fewer servings"
-       href="/recipes/{{ recipe.id }}/cook?servings={{ prev }}{% if entry %}&entry={{ entry.id }}{% endif %}">−</a>
-    <span class="num" data-servings>{{ servings }}</span>
-    <a class="btn stepper-btn" data-step="1" aria-label="More servings"
-       href="/recipes/{{ recipe.id }}/cook?servings={{ nxt }}{% if entry %}&entry={{ entry.id }}{% endif %}">+</a>
-    <span class="stepper-label">servings</span>
+  <div class="cook-head">
+    <a class="eyebrow" href="/recipes/{{ recipe.id }}">{{ icon('chef-hat', 14) }} Cook mode</a>
+    <h1>{{ recipe.title }}</h1>
+    {% set prev = servings - 1 if servings > 1 else 1 %}
+    {% set nxt = servings + 1 if servings < max_servings else servings %}
+    <div class="stepper" role="group" aria-label="Servings">
+      <a class="btn stepper-btn" data-step="-1" aria-label="Fewer servings"
+         href="/recipes/{{ recipe.id }}/cook?servings={{ prev }}{% if entry %}&entry={{ entry.id }}{% endif %}">−</a>
+      <span class="num" data-servings>{{ servings }}</span>
+      <a class="btn stepper-btn" data-step="1" aria-label="More servings"
+         href="/recipes/{{ recipe.id }}/cook?servings={{ nxt }}{% if entry %}&entry={{ entry.id }}{% endif %}">+</a>
+      <span class="stepper-label">servings</span>
+    </div>
   </div>
 
   {% if error %}
-    <div class="notice bad spaced">{{ error }}</div>
-  {% endif %}
-  {% if short_count == 1 %}
-    <p class="shortfall">1 item is short in your pantry.</p>
-  {% elif short_count > 1 %}
-    <p class="shortfall">{{ short_count }} items are short in your pantry.</p>
+    <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ error }}</div></div>
   {% endif %}
 
   <form id="cook-form" method="post" action="/recipes/{{ recipe.id }}/cooked">
     <input type="hidden" name="servings" value="{{ servings }}" data-servings-input>
     {% if entry %}<input type="hidden" name="entry_id" value="{{ entry.id }}">{% endif %}
 
-    {% for d in debits %}
-      {% set shown = d.quantity|entry_amount(d.ingredient) %}
-      {% set many = d.ingredient|unit_label(d.quantity) %}
-      {% set one = d.ingredient.count_noun if (d.ingredient|form_unit(d.quantity)) == 'count' and d.ingredient.count_noun else many %}
-      {% set amount -%}
-      <span class="num" data-line="{{ d.ingredient.id }}" data-amount="{{ shown }}" data-per="{{ (shown|float) / servings }}"
-            data-one="{{ one }}" data-many="{{ 'cups' if many == 'cup' else many }}">{{ d.quantity|quantity(d.ingredient) }}</span>
-      {%- endset %}
-      {{ row(d.ingredient.name, value=amount, cls='cook-line') }}
-    {% else %}
-      <p class="empty-line">No amounts to update.</p>
-    {% endfor %}
+    <section class="card section-card">
+      <div class="section-head">
+        <span class="section-icon hue-basil" aria-hidden="true">{{ icon('refrigerator', 20) }}</span>
+        <h2 class="group-head"><span>Leaving your pantry</span></h2>
+        <button type="button" class="btn small ghost" data-sheet="adjust-amounts">{{ icon('pencil', 16) }}Adjust</button>
+      </div>
+      {% if short_count == 1 %}
+        <p class="shortfall">{{ icon('triangle-alert', 16) }}1 item is short in your pantry.</p>
+      {% elif short_count > 1 %}
+        <p class="shortfall">{{ icon('triangle-alert', 16) }}{{ short_count }} items are short in your pantry.</p>
+      {% endif %}
+      {% for d in debits %}
+        {% set shown = d.quantity|entry_amount(d.ingredient) %}
+        {% set many = d.ingredient|unit_label(d.quantity) %}
+        {% set one = d.ingredient.count_noun if (d.ingredient|form_unit(d.quantity)) == 'count' and d.ingredient.count_noun else many %}
+        {% set amount -%}
+        <span class="num" data-line="{{ d.ingredient.id }}" data-amount="{{ shown }}" data-per="{{ (shown|float) / servings }}"
+              data-one="{{ one }}" data-many="{{ 'cups' if many == 'cup' else many }}">{{ d.quantity|quantity(d.ingredient) }}</span>
+        {%- endset %}
+        {{ row(d.ingredient.name, value=amount, cls='cook-line') }}
+      {% else %}
+        <p class="empty-line muted">No amounts to update.</p>
+      {% endfor %}
+    </section>
 
-    <div class="actions">
-      <button type="button" class="btn" data-sheet="adjust-amounts">Adjust amounts</button>
-    </div>
     {% call sheet('adjust-amounts', 'Adjust amounts') %}
       <div class="field">
         <span class="field-label" id="cooked-on-label">Cooked on</span>
@@ -67,29 +75,37 @@
                  type="number" step="any" inputmode="decimal" value="{{ shown }}">
         </div>
       {% endfor %}
+      <button type="button" class="primary block" data-sheet-close>Done</button>
     {% endcall %}
 
     {% if not_tracked %}
-      <h2>Not tracked</h2>
-      <ul class="plain">
-        {% for line in not_tracked %}
-          <li>{{ line|fractions }}</li>
-        {% endfor %}
-      </ul>
-      <p class="meta">These lines aren’t in the pantry, so cooking doesn’t change them.</p>
+      <section class="card section-card">
+        <div class="section-head">
+          <span class="section-icon hue-neutral" aria-hidden="true">{{ icon('utensils', 20) }}</span>
+          <h2 class="group-head"><span>Not tracked</span></h2>
+        </div>
+        <ul class="plain">
+          {% for line in not_tracked %}
+            <li>{{ line|fractions }}</li>
+          {% endfor %}
+        </ul>
+        <p class="note">These lines aren’t in the pantry, so cooking doesn’t change them.</p>
+      </section>
     {% endif %}
 
     {% if recipe.instructions %}
-    <h2>Method</h2>
-    <ol class="method">
-      {% for step in recipe.instructions.split('\n\n') %}
-        {% if step.strip() %}<li>{{ step }}</li>{% endif %}
-      {% endfor %}
-    </ol>
+    <section class="card method-card">
+      <h2>Method</h2>
+      <ol class="method">
+        {% for step in recipe.instructions.split('\n\n') %}
+          {% if step.strip() %}<li>{{ step }}</li>{% endif %}
+        {% endfor %}
+      </ol>
+    </section>
     {% endif %}
 
     {% call sticky_bar() %}
-      <button class="primary" type="submit">Done — update pantry</button>
+      <button class="primary" type="submit">{{ icon('check', 20) }}Done — update pantry</button>
     {% endcall %}
   </form>
 </main>

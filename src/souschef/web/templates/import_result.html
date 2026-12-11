@@ -1,49 +1,67 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import group_header, row %}
+{% from "macros.html" import cover, group_header, row %}
 {% set active = 'recipes' %}
 {% block title %}{% if recipe %}Review recipe{% else %}Import failed{% endif %} · SousChef{% endblock %}
 {% block content %}
-<main id="main">
+<main id="main" class="wide">
   {% if recipe %}
-  <h1>{{ recipe.title }}</h1>
-  {% if recipe.servings or recipe.total_minutes %}
-  <p class="meta">
-    {% if recipe.servings %}serves <span class="num">{{ recipe.servings }}</span>{% endif %}
-    {% if recipe.total_minutes %}{% if recipe.servings %} · {% endif %}<span class="num">{{ recipe.total_minutes }}</span> min{% endif %}
-  </p>
-  {% endif %}
-  {{ group_header('Ingredients', recipe.ingredients|length) }}
-  {% for item in recipe.ingredients %}
-    {{ row(item, cls='ingredient-row') }}
-  {% endfor %}
-  {% if recipe.instructions %}
-  <h2>Method</h2>
-  <div class="card method">
-    {% for step in recipe.instructions.split('\n\n') %}
-      {% if step.strip() %}<p>{{ step }}</p>{% endif %}
-    {% endfor %}
-  </div>
-  {% endif %}
-  <form method="post" action="/recipes/paste">
-    <textarea name="text" hidden>{{ text }}</textarea>
-    <div class="actions">
-      <button class="primary" type="submit" name="save" value="1">Save recipe</button>
-      <button type="submit" name="edit" value="1">Edit</button>
-      <a class="btn" href="/recipes?import=1">Back to recipes</a>
+  <section class="recipe-hero">
+    {{ cover(recipe_cover(recipe), 120) }}
+    <div class="recipe-hero-body">
+      <span class="eyebrow">Review before saving</span>
+      <h1>{{ recipe.title }}</h1>
+      {% if recipe.servings or recipe.total_minutes %}
+      <p class="meta">
+        {% if recipe.servings %}serves <span class="num">{{ recipe.servings }}</span>{% endif %}
+        {% if recipe.total_minutes %}{% if recipe.servings %} · {% endif %}<span class="num">{{ recipe.total_minutes }}</span> min{% endif %}
+      </p>
+      {% endif %}
+      <form method="post" action="/recipes/paste">
+        <textarea name="text" hidden>{{ text }}</textarea>
+        <div class="btn-row">
+          <button class="primary lg" type="submit" name="save" value="1">Save recipe</button>
+          <button class="lg" type="submit" name="edit" value="1">{{ icon('pencil', 16) }}Edit</button>
+          <a class="btn lg ghost" href="/recipes?import=1">Back</a>
+        </div>
+      </form>
     </div>
-  </form>
+  </section>
+  <div class="recipe-body">
+    <section class="card ingredients-card">
+      {{ group_header('Ingredients', recipe.ingredients|length) }}
+      {% for item in recipe.ingredients %}
+        {{ row(item, cls='ingredient-row') }}
+      {% endfor %}
+    </section>
+    {% if recipe.instructions %}
+    <section class="card method-card">
+      <h2>Method</h2>
+      <ol class="method">
+        {% for step in recipe.instructions.split('\n\n') %}
+          {% if step.strip() %}<li>{{ step }}</li>{% endif %}
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
+  </div>
   {% else %}
-  <h1>Import failed</h1>
-  <div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ error }}</div></div>
-  <form method="post" action="/recipes/paste">
+  <div class="page-head">
+    <div>
+      <a class="eyebrow" href="/recipes?import=1">{{ icon('chevron-left', 14) }} Back to recipes</a>
+      <h1>Import failed</h1>
+    </div>
+  </div>
+  <div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ error }}</div></div>
+  <div class="grid-2">
+  <form method="post" action="/recipes/paste" class="card">
     <div class="field">
       <label for="recipe-text">
         {%- if text is defined %}Paste the recipe text{% else %}Paste the recipe text instead{% endif -%}
       </label>
       <textarea id="recipe-text" name="text" rows="8" required>{{ text if text is defined else '' }}</textarea>
     </div>
-    <button class="primary" type="submit">Paste recipe</button>
+    <button class="primary block" type="submit">Paste recipe</button>
   </form>
   {% if text is not defined %}
   <form method="post" action="/recipes/import" class="card">
@@ -51,10 +69,10 @@
       <label for="url">Recipe URL</label>
       <input id="url" name="url" type="url" required value="{{ url or '' }}">
     </div>
-    <button class="primary" type="submit">Try again</button>
+    <button class="primary block" type="submit">Try again</button>
   </form>
   {% endif %}
-  <div class="actions"><a class="btn" href="/recipes?import=1">Back to recipes</a></div>
+  </div>
   {% endif %}
 </main>
 {% endblock %}

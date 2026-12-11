@@ -1,51 +1,58 @@
 {% extends "base.html" %}
 {% block title %}Recipes · SousChef{% endblock %}
+{% from "icons.html" import icon %}
 {% from "macros.html" import sheet, toast %}
 {% set active = 'recipes' %}
 {% block content %}
-<main id="main">
+<main id="main" class="wide">
   {% if archived %}
     {{ toast("Archived " ~ archived.title, "/recipes/" ~ archived.id ~ "/restore") }}
   {% elif toast_message %}
     {{ toast(toast_message) }}
   {% endif %}
-  <h1>Recipes</h1>
+  <div class="page-head">
+    <div>
+      <span class="eyebrow">Your cookbook</span>
+      <h1>Recipes</h1>
+    </div>
+    <button type="button" class="btn primary" data-sheet="import-recipe">{{ icon('plus', 18) }}Add recipe</button>
+  </div>
 
   <div class="toolbar">
-    <form method="get" action="/recipes" class="field" role="search">
-      <input name="q" value="{{ query }}" placeholder="Search recipes" inputmode="search" aria-label="Search recipes"
+    <form method="get" action="/recipes" class="search" role="search">
+      {{ icon('search', 18) }}
+      <input name="q" value="{{ query }}" placeholder="Search recipes or ingredients" inputmode="search" aria-label="Search recipes"
              autocomplete="off"
              hx-get="/recipes" hx-trigger="input changed delay:200ms, search"
              hx-target="#recipe-list" hx-swap="innerHTML" hx-push-url="true">
     </form>
-    <button type="button" class="btn" data-sheet="import-recipe">Import</button>
   </div>
 
-  {% call sheet('import-recipe', 'Import a recipe', open=import_open) %}
+  {% call sheet('import-recipe', 'Add a recipe', open=import_open) %}
     <form method="post" action="/recipes/import">
       <div class="field">
-        <label for="url">Recipe URL</label>
+        <label for="url">Import from a link</label>
         <input id="url" name="url" type="url" value="{{ import_url }}" placeholder="https://…" required>
       </div>
-      <button class="primary" type="submit">Import</button>
+      <button class="primary block" type="submit">{{ icon('link', 18) }}Import</button>
     </form>
     <p class="note">
       Most recipe pages work; a few sites block automated imports. NYT Cooking also needs your session cookie saved in <a href="/settings">Settings</a>.
       From your phone browser, share a recipe page to SousChef to land here.
     </p>
-    <div class="actions">
-      <a class="btn" href="/recipes/new">Add a recipe</a>
-    </div>
-    <details>
-      <summary>Paste recipe</summary>
+    <details class="disclose">
+      <summary>Paste recipe text</summary>
       <form method="post" action="/recipes/paste">
         <div class="field">
           <label for="recipe-text">Paste the recipe text</label>
           <textarea id="recipe-text" name="text" rows="8" required></textarea>
         </div>
-        <button class="primary" type="submit">Paste recipe</button>
+        <button class="primary block" type="submit">Paste recipe</button>
       </form>
     </details>
+    <div class="actions">
+      <a class="btn block" href="/recipes/new">{{ icon('pencil', 18) }}Write one from scratch</a>
+    </div>
   {% endcall %}
 
   <div id="recipe-list">

@@ -1,15 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Settings · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import group_header %}
+{% from "macros.html" import section_head %}
 {% block content %}
 <main id="main">
-  <h1>Settings</h1>
-  {% if error %}<div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ error }}</div></div>{% endif %}
+  <div class="page-head">
+    <div>
+      <span class="eyebrow">Your kitchen, your way</span>
+      <h1>Settings</h1>
+    </div>
+  </div>
+  {% if error %}<div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ error }}</div></div>{% endif %}
 
-  {{ group_header('Appearance') }}
-  <div class="card">
-    <form method="post" action="/settings/theme" class="daychips" role="radiogroup" aria-label="Theme">
+  <section class="card settings-card">
+    <div class="setting-head">
+      <span class="section-icon hue-plum" aria-hidden="true">{{ icon('sun-moon', 20) }}</span>
+      <div><h2>Appearance</h2><p>Light, dark, or follow your device.</p></div>
+    </div>
+    <form method="post" action="/settings/theme" class="segmented" role="radiogroup" aria-label="Theme">
       {% for value, label in [('light', 'Light'), ('dark', 'Dark'), ('auto', 'Match system')] %}
         <label>
           <input type="radio" name="theme" value="{{ value }}" {{ 'checked' if theme == value }} onchange="this.form.requestSubmit()">
@@ -18,12 +26,15 @@
       {% endfor %}
       <noscript><button class="primary small" type="submit">Apply</button></noscript>
     </form>
-  </div>
+  </section>
 
-  {{ group_header('Units') }}
-  <div class="card">
+  <section class="card settings-card">
+    <div class="setting-head">
+      <span class="section-icon hue-teal" aria-hidden="true">{{ icon('ruler', 20) }}</span>
+      <div><h2>Units</h2><p>How amounts read on lists and recipes.</p></div>
+    </div>
     <form method="post" action="/settings/units" id="units-form">
-      <div class="daychips" role="radiogroup" aria-label="Unit system">
+      <div class="segmented" role="radiogroup" aria-label="Unit system">
         {% for value, label in [('us', 'US (lb, oz, cups)'), ('metric', 'Metric (g, ml)')] %}
           <label>
             <input type="radio" name="unit_system" value="{{ value }}" {{ 'checked' if user.unit_system == value }} onchange="this.form.requestSubmit()">
@@ -37,67 +48,65 @@
       </label>
       <noscript><button class="primary small" type="submit">Apply</button></noscript>
     </form>
-  </div>
+  </section>
 
-  <details class="group" {{ 'open' if error }}>
-    <summary>{{ group_header('Always have', staples|length) }}</summary>
-    <div class="card">
-      <p class="muted">
-        These are never tracked, listed for shopping or checked before a shop. Salt, oil and
-        basic spices belong here; pasta does not. Track one to count it like any other item.
-      </p>
-      <div style="margin-top:var(--sp-3)">
-      {% for s in staples %}
-        <div class="row" style="border-top:1px solid var(--border-subtle)">
-          <span>{{ s.name }}</span>
-          <form method="post" action="/settings/staples/{{ s.id }}/clear" class="inline">
-            <button class="small ghost" type="submit" aria-label="Track {{ s.name }}">Track this</button>
-          </form>
-        </div>
-      {% endfor %}
+  <details class="card settings-card group" {{ 'open' if error }}>
+    <summary>{{ section_head('Always have', {'hue': 'saffron', 'icon': 'sparkles'}, staples|length) }}</summary>
+    <p class="muted small">
+      These are never tracked, listed for shopping or checked before a shop. Salt, oil and
+      basic spices belong here; pasta does not. Track one to count it like any other item.
+    </p>
+    <div class="staple-list">
+    {% for s in staples %}
+      <div class="list-row">
+        <span class="list-row-main"><span class="list-row-title">{{ s.name }}</span></span>
+        <form method="post" action="/settings/staples/{{ s.id }}/clear" class="inline">
+          <button class="small ghost" type="submit" aria-label="Track {{ s.name }}">Track this</button>
+        </form>
       </div>
-      <form method="post" action="/settings/staples" class="controls" style="margin-top:var(--sp-4)">
-        <div class="field">
-          <label for="staple">Add one</label>
-          <input id="staple" name="name" placeholder="kosher salt" required>
-        </div>
-        <button type="submit">Add</button>
-      </form>
+    {% endfor %}
     </div>
+    <form method="post" action="/settings/staples" class="controls spaced">
+      <div class="field">
+        <label for="staple">Add one</label>
+        <input id="staple" name="name" placeholder="kosher salt" required>
+      </div>
+      <button class="soft" type="submit">{{ icon('plus', 18) }}Add</button>
+    </form>
   </details>
 
-  <details class="group" {{ 'open' if error }}>
-    <summary>{{ group_header('Advanced') }}</summary>
-  <h2>NYT Cooking</h2>
-  <div class="card">
+  <details class="card settings-card group" {{ 'open' if error }}>
+    <summary>{{ section_head('Advanced', {'hue': 'neutral', 'icon': 'settings'}) }}</summary>
+
+    <h3 class="card-title spaced">NYT Cooking</h3>
     {% if nyt_credential %}
-      <div class="row">
-        <div class="stack">
-          <strong>Session cookie saved</strong>
-          <span class="meta">
+      <div class="list-row">
+        <span class="list-row-main">
+          <span class="list-row-title">Session cookie saved</span>
+          <span class="list-row-sub">
             {{ nyt_credential.label }}
             {%- if not nyt_credential.is_working %} · not working, please re-enter{% endif %}
           </span>
-        </div>
+        </span>
         <span class="badge {{ 'good' if nyt_credential.is_working else 'warn' }}">
           {{ 'active' if nyt_credential.is_working else 'expired' }}
         </span>
       </div>
-      <form method="post" action="/settings/nyt-cookie/delete" style="margin-top:var(--sp-3)">
-        <button class="small danger" type="submit">Remove cookie</button>
+      <form method="post" action="/settings/nyt-cookie/delete" class="spaced">
+        <button class="small danger" type="submit">{{ icon('trash-2', 16) }}Remove cookie</button>
       </form>
     {% endif %}
 
-    <form method="post" action="/settings/nyt-cookie" style="margin-top:var(--sp-4)">
+    <form method="post" action="/settings/nyt-cookie" class="spaced">
       <div class="field">
         <label for="ck">{{ 'Replace cookie' if nyt_credential else 'Paste your NYT-S cookie' }}</label>
         <input id="ck" name="cookie" placeholder="NYT-S=..." required>
       </div>
-      <button type="submit">Save</button>
+      <button class="soft" type="submit">Save cookie</button>
     </form>
 
-    <details style="margin-top:var(--sp-4)">
-      <summary class="small" style="cursor:pointer;color:var(--text-link)">How this works and how to find the cookie</summary>
+    <details class="disclose spaced">
+      <summary>How this works and how to find the cookie</summary>
       <p class="note">
         SousChef only ever stores the session cookie, never your password — NYT blocks
         automated logins, and a stored password would be far more damaging if this server
@@ -113,12 +122,10 @@
         browser would load. SousChef does not crawl or bulk-download from any site.
       </p>
     </details>
-  </div>
 
-  <h2>Outbound calls</h2>
-  <div class="card">
-    <div class="row">
-      <span>Outbound calls</span>
+    <h3 class="card-title spaced">Outbound calls</h3>
+    <div class="list-row">
+      <span class="list-row-main"><span class="list-row-title">Recipe imports</span></span>
       <span class="badge {{ 'warn' if settings.no_external else 'good' }}">
         {{ 'blocked' if settings.no_external else 'allowed' }}
       </span>
@@ -127,7 +134,6 @@
       When blocked, recipe imports are disabled. Set <code>SOUSCHEF_NO_EXTERNAL=false</code>
       to allow them.
     </p>
-  </div>
   </details>
 </main>
 {% endblock %}

@@ -1,23 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Plan · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import sheet, group_header, toast %}
+{% from "macros.html" import empty_state, sheet, group_header, toast %}
 {% set active = 'plan' %}
 
 {% macro day_row(day, today, entries) %}
 <div class="list-row plan-day{{ ' today' if day == today }}" id="d-{{ day.isoformat() }}" data-plan-day="{{ day.isoformat() }}"{% if day >= today %} data-drop{% endif %}>
   <span class="list-row-main">
-    <span class="list-row-title">{{ day.strftime('%a %-d %b') }}</span>
-    {%- if day == today %}<span class="list-row-sub rel">Today</span>{% elif (day - today).days == 1 %}<span class="list-row-sub rel">Tomorrow</span>{% endif %}
+    <span class="dow">{{ day.strftime('%a') }}</span>
+    <span class="list-row-title">{{ day.strftime('%-d') }}</span>
+    {%- if day == today %}<span class="list-row-sub rel">Today</span>{% elif (day - today).days == 1 %}<span class="list-row-sub rel">Tomorrow</span>{% else %}<span class="mon">{{ day.strftime('%b') }}</span>{% endif %}
   </span>
   {% if entries %}
   <div class="plan-meals">
     {% for e in entries %}
     {% set title = e.recipe.title if e.recipe else e.freeform_title %}
-    <div class="plan-meal">
-      <button type="button" class="plan-slot" data-sheet="day-{{ day.isoformat() }}"><span class="plan-slot-title">{{ title }}</span></button>
-      {% if not e.cooked_at and not e.skipped_at %}
-      <button type="button" class="plan-handle" data-move="{{ e.id }}" aria-label="Move {{ title }}" title="Drag to another day">{{ icon('grip-vertical', 16) }}</button>
+    {% set done = e.cooked_at or e.skipped_at %}
+    <div class="plan-meal{{ ' hue-' ~ recipe_cover(e.recipe).hue if e.recipe and not done }}{{ ' done' if done }}">
+      <button type="button" class="plan-slot" data-sheet="day-{{ day.isoformat() }}">
+        {%- if e.cooked_at %}{{ icon('circle-check', 16) }}{% elif e.skipped_at %}{{ icon('x', 16) }}{% elif e.recipe %}{{ icon(recipe_cover(e.recipe).icon, 16) }}{% else %}{{ icon('utensils', 16) }}{% endif -%}
+        <span class="plan-slot-title">{{ title }}</span></button>
+      {% if not done %}
+      <button type="button" class="plan-handle" data-move="{{ e.id }}" aria-label="Move {{ title }}" title="Drag to another day">{{ icon('grip-vertical', 18) }}</button>
       {% else %}
       <span class="plan-spacer" aria-hidden="true"></span>
       {% endif %}
@@ -25,21 +29,21 @@
     {% endfor %}
   </div>
   {% else %}
-  <button type="button" class="plan-slot add" data-sheet="day-{{ day.isoformat() }}">+ Add</button>
+  <button type="button" class="plan-slot add" data-sheet="day-{{ day.isoformat() }}">{{ icon('plus', 18) }}Add a meal</button>
   {% endif %}
 </div>
 {% endmacro %}
 
 {% macro entry_row(e, today) %}
   <div class="entry">
-    <div class="stack">
+    <div class="entry-title">
       {% if e.recipe %}
-        <a href="/recipes/{{ e.recipe.id }}"><strong>{{ e.recipe.title }}</strong></a>
+        <a href="/recipes/{{ e.recipe.id }}">{{ e.recipe.title }}</a>
       {% else %}
         <strong>{{ e.freeform_title }}</strong>
       {% endif %}
-      {% if e.cooked_at %}<span class="meta">Cooked</span>
-      {% elif e.skipped_at %}<span class="meta">Skipped</span>{% endif %}
+      {% if e.cooked_at %}<span class="badge good">Cooked</span>
+      {% elif e.skipped_at %}<span class="badge">Skipped</span>{% endif %}
     </div>
     <div class="btns">
       {% if e.recipe and not e.cooked_at and not e.skipped_at %}
@@ -58,21 +62,21 @@
           <input type="hidden" name="servings" value="{{ e.servings }}">
           <input type="hidden" name="cooked_on" value="{{ e.plan_date.isoformat() }}">
           <input type="hidden" name="next" value="/plan">
-          <button class="btn small" type="submit">Cooked</button>
+          <button class="btn small soft" type="submit">Cooked</button>
         </form>
         <form method="post" action="/plan/{{ e.id }}/skip" class="inline">
           <input type="hidden" name="next" value="/plan">
           <button class="btn small" type="submit">Skipped</button>
         </form>
       {% elif e.recipe and not e.cooked_at and not e.skipped_at %}
-        <a class="btn small quiet" href="/recipes/{{ e.recipe.id }}/cook?entry={{ e.id }}">Cook</a>
+        <a class="btn small primary" href="/recipes/{{ e.recipe.id }}/cook?entry={{ e.id }}">{{ icon('chef-hat', 16) }}Cook</a>
         <form method="post" action="/plan/{{ e.id }}/skip" class="inline">
           <input type="hidden" name="next" value="/plan">
           <button class="btn small" type="submit">Skip</button>
         </form>
       {% endif %}
       <form method="post" action="/plan/{{ e.id }}/remove" class="inline">
-        <button class="iconbtn bare small" type="submit" aria-label="Remove from plan" title="Remove from plan">{{ icon('x', 16) }}</button>
+        <button class="iconbtn bare" type="submit" aria-label="Remove from plan" title="Remove from plan">{{ icon('trash-2', 18) }}</button>
       </form>
     </div>
   </div>
@@ -83,30 +87,36 @@
   {% if plan_toast %}{{ toast(plan_toast.message, plan_toast.undo, undo_fields=plan_toast.fields) }}{% endif %}
   {% if cook_toast %}{{ toast(cook_toast.message, cook_toast.undo, return_to=cook_toast.return_to) }}{% endif %}
   <div class="page-head">
-    <h1>Plan</h1>
+    <div>
+      <span class="eyebrow">Meal plan</span>
+      <h1>Plan</h1>
+    </div>
     {% if has_meals %}
-      <a class="btn primary" href="/shopping">{{ icon('shopping-basket', 16) }}Shop for this plan</a>
+      <a class="btn primary" href="/shopping">{{ icon('shopping-basket', 18) }}Shop for this plan</a>
     {% endif %}
   </div>
 
   {% if skipped %}
-    <div class="notice spaced">That meal is already on one of the days you picked, so it wasn't added again.</div>
+    <div class="notice">{{ icon('triangle-alert', 18) }}<div>That meal is already on one of the days you picked, so it wasn't added again.</div></div>
   {% endif %}
   {% if blocked %}
-    <div class="notice spaced">That meal is already on that day, so it stayed where it was.</div>
+    <div class="notice">{{ icon('triangle-alert', 18) }}<div>That meal is already on that day, so it stayed where it was.</div></div>
   {% endif %}
 
   {% if past_days %}
     {{ group_header('Earlier') }}
+    <div class="week">
     {% for day in past_days %}
       {{ day_row(day, today, by_day[day]) }}
       {% call sheet('day-' ~ day.isoformat(), day.strftime('%a %-d %b')) %}
         {% for e in by_day[day] %}{{ entry_row(e, today) }}{% endfor %}
       {% endcall %}
     {% endfor %}
+    </div>
   {% endif %}
 
   {{ group_header('Next ' ~ (days|length) ~ ' days') }}
+  <div class="week">
   {% for day in days %}
     {{ day_row(day, today, by_day[day]) }}
     {% call sheet('day-' ~ day.isoformat(), day.strftime('%a %-d %b')) %}
@@ -120,8 +130,8 @@
         <form method="post" action="/plan/day" aria-label="Add to {{ day.strftime('%A %-d %B') }}">
           <input type="hidden" name="plan_date" value="{{ day.isoformat() }}">
           <div class="dayadd-chips">
-            <button type="submit" name="choice" value="n:Eating out" data-dayadd-option>Eating out</button>
-            <button type="submit" name="choice" value="n:Leftovers" data-dayadd-option>Leftovers</button>
+            <button type="submit" name="choice" value="n:Eating out" data-dayadd-option>{{ icon('store', 18) }}Eating out</button>
+            <button type="submit" name="choice" value="n:Leftovers" data-dayadd-option>{{ icon('package', 18) }}Leftovers</button>
           </div>
           {% for label, options in recipe_groups %}
             <div class="dayadd-group" data-dayadd-group>
@@ -137,11 +147,13 @@
       </div>
     {% endcall %}
   {% endfor %}
+  </div>
 
   {% if not recipe_groups %}
-    <div class="empty">
-      <p>No recipes to plan from yet.</p>
-      <a class="btn primary" href="/recipes?import=1">Import a recipe</a>
+    <div class="spaced">
+    {% call empty_state('book-open', 'No recipes to plan from yet', 'Add a few recipes and they’ll show up here, ranked by what’s in your pantry.') %}
+      <a class="btn primary" href="/recipes?import=1">{{ icon('plus', 18) }}Add a recipe</a>
+    {% endcall %}
     </div>
   {% endif %}
 </main>

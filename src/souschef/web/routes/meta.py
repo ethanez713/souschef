@@ -37,8 +37,8 @@ def manifest() -> JSONResponse:
             "short_name": "SousChef",
             "start_url": "/",
             "display": "standalone",
-            "background_color": "#F8F6F1",
-            "theme_color": "#F8F6F1",
+            "background_color": "#F6F4EE",
+            "theme_color": "#FFFFFF",
             "icons": [
                 {
                     "src": "/static/icon-192.png",

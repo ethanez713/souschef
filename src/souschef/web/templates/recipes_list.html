@@ -1,21 +1,31 @@
-{% from "macros.html" import row, group_header %}
+{% from "icons.html" import icon %}
+{% from "macros.html" import empty_state, group_header, recipe_card %}
 {% set labels = {'cook_now': 'Ready', 'nearly_there': 'Missing 1–3', 'reach': 'Missing more'} %}
-{% for surface, items in grouped.items() %}
-  {% if items %}
+{% set looks = {'cook_now': ('basil', 'circle-check'), 'nearly_there': ('saffron', 'shopping-basket'), 'reach': ('neutral', 'list-checks')} %}
+{% set shown = grouped.items()|selectattr(1)|list %}
+{% if shown|length > 1 %}
+<nav class="chip-row" aria-label="Recipe groups">
+  {% for surface, items in shown %}
+    {% set key = surface|string %}
+    {% set hue, glyph = looks.get(key, ('neutral', 'utensils')) %}
+    <a class="chip hue-{{ hue }}" href="#group-{{ key }}"><span class="chip-dot">{{ icon(glyph, 16) }}</span>{{ labels.get(key, key) }} <span class="chip-count">{{ items|length }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% for surface, items in shown %}
+  <section id="group-{{ surface|string }}" class="section">
     {{ group_header(labels.get(surface|string, surface), items|length) }}
-    {% for s in items %}
-      {% set chip_text = readiness_chip(s) %}
-      {% set chip %}<span class="badge {{ 'good' if chip_text == 'Ready' else 'warn' }}">{{ chip_text }}</span>{% endset %}
-      {{ row(s.recipe.title, sub=recipe_readiness(s), value=(s.recipe.total_minutes ~ ' min') if s.recipe.total_minutes else '', trail=chip, href='/recipes/' ~ s.recipe.id) }}
-    {% endfor %}
-  {% endif %}
+    <div class="recipe-grid">
+      {% for s in items %}{{ recipe_card(s) }}{% endfor %}
+    </div>
+  </section>
 {% endfor %}
-{% if not grouped.values()|select|list %}
-  <div class="empty">
-    {% if query %}
-      <p>No recipe matches “{{ query }}”.</p>
-    {% else %}
-      <p>No recipes yet. Import one above.</p>
-    {% endif %}
-  </div>
+{% if not shown %}
+  {% if query %}
+    {% call empty_state('search', 'No recipe matches “' ~ query ~ '”', 'Try an ingredient or another word from the title.') %}{% endcall %}
+  {% else %}
+    {% call empty_state('book-open', 'Your cookbook is empty', 'Import a recipe from any site, or paste one in.') %}
+      <button type="button" class="btn primary" data-sheet="import-recipe">{{ icon('plus', 18) }}Add recipe</button>
+    {% endcall %}
+  {% endif %}
 {% endif %}

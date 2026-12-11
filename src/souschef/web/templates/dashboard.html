@@ -1,60 +1,74 @@
 {% extends "base.html" %}
 {% block title %}Home · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import day_label, did_you_cook, group_header, row, toast %}
+{% from "macros.html" import cover, day_label, did_you_cook, row, toast %}
 {% set active = 'home' %}
 {% block content %}
-<main id="main">
-  <h1>Home</h1>
-  <p class="meta">{{ today.strftime('%A %-d %B') }}</p>
+<main id="main" class="wide">
+  <div class="greeting">
+    <span class="eyebrow">{{ today.strftime('%A %-d %B') }}</span>
+    <h1>Home</h1>
+  </div>
 
-  {% if form_error %}<div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ form_error }}</div></div>{% endif %}
+  {% if form_error %}<div class="notice bad">{{ icon('triangle-alert', 18) }}<div>{{ form_error }}</div></div>{% endif %}
   {% if change %}{{ toast(change.message, '/pantry/undo/' ~ change.event_id, return_to='/') }}{% endif %}
   {% if cook_toast %}{{ toast(cook_toast.message, cook_toast.undo, return_to=cook_toast.return_to) }}{% endif %}
 
   {{ did_you_cook(past_meals, today, '/') }}
 
-  <section class="card tonight" aria-labelledby="tonight-label">
-    <h2 class="tonight-label" id="tonight-label">Tonight</h2>
-    {% if tonight %}
-      {% if tonight.recipe %}
-        <a class="tonight-title" href="/recipes/{{ tonight.recipe.id }}">{{ tonight.recipe.title }}</a>
-        <p class="tonight-ready {{ tonight_readiness.tone }}">{{ tonight_readiness.text }}</p>
-        <div class="tonight-actions">
-          <a class="btn primary" href="/recipes/{{ tonight.recipe.id }}/cook?entry={{ tonight.id }}">Cook</a>
-          <a class="btn" href="/plan">Change</a>
-        </div>
-      {% else %}
-        <p class="tonight-title">{{ tonight.freeform_title }}</p>
-        <div class="tonight-actions">
-          <a class="btn" href="/plan">Change</a>
-        </div>
-      {% endif %}
+  <section class="hero-card" aria-labelledby="tonight-label">
+    {% if tonight and tonight.recipe %}
+      {{ cover(recipe_cover(tonight.recipe), 96) }}
+    {% elif offer %}
+      {{ cover(recipe_cover(offer.recipe), 96) }}
     {% else %}
-      <p class="tonight-empty">Nothing planned tonight</p>
-      {% if offer %}
-        {% set title %}<a href="/recipes/{{ offer.recipe.id }}">{{ offer.recipe.title }}</a>{% endset %}
-        {% set trail %}<a class="btn primary" href="/recipes/{{ offer.recipe.id }}/cook">Cook this</a>{% endset %}
-        {{ row(title, sub=offer_readiness.text, trail=trail, cls=offer_readiness.tone) }}
-      {% endif %}
-      <div class="tonight-actions">
-        <a class="btn{% if not offer %} primary{% endif %}" href="/plan">Plan something</a>
-      </div>
+      <div class="cover hue-basil" aria-hidden="true">{{ icon('cooking-pot', 96, 1.5) }}</div>
     {% endif %}
+    <div class="hero-body">
+      <h2 class="eyebrow" id="tonight-label">Tonight</h2>
+      {% if tonight %}
+        {% if tonight.recipe %}
+          <a class="tonight-title" href="/recipes/{{ tonight.recipe.id }}">{{ tonight.recipe.title }}</a>
+          <p class="tonight-ready {{ tonight_readiness.tone }}">{{ tonight_readiness.text }}</p>
+          <div class="tonight-actions">
+            <a class="btn primary lg" href="/recipes/{{ tonight.recipe.id }}/cook?entry={{ tonight.id }}">{{ icon('chef-hat', 18) }}Cook</a>
+            <a class="btn lg" href="/plan">Change</a>
+          </div>
+        {% else %}
+          <p class="tonight-title">{{ tonight.freeform_title }}</p>
+          <div class="tonight-actions">
+            <a class="btn lg" href="/plan">Change</a>
+          </div>
+        {% endif %}
+      {% else %}
+        <p class="tonight-empty">Nothing planned tonight</p>
+        {% if offer %}
+          {% set title %}<a href="/recipes/{{ offer.recipe.id }}">{{ offer.recipe.title }}</a>{% endset %}
+          {% set trail %}<a class="btn primary" href="/recipes/{{ offer.recipe.id }}/cook">Cook this</a>{% endset %}
+          {{ row(title, sub=offer_readiness.text, trail=trail, cls=offer_readiness.tone) }}
+        {% endif %}
+        <div class="tonight-actions">
+          <a class="btn{% if not offer %} primary{% endif %} lg" href="/plan">Plan something</a>
+        </div>
+      {% endif %}
+    </div>
   </section>
 
-  {% set lead %}{{ icon(step.icon, 18) }}{% endset %}
-  {% if step.href %}
-    {% set trail %}{{ icon('chevron-right', 18) }}{% endset %}
-    {{ row(step.label, lead=lead, trail=trail, href=step.href, cls='home-step') }}
-  {% else %}
-    {{ row(step.label, lead=lead, cls='home-step') }}
-  {% endif %}
+  <h2 class="section-title">Up next</h2>
+  <div class="tiles">
+    {% set lead %}{{ icon(step.icon, 22) }}{% endset %}
+    {% if step.href %}
+      {% set trail %}{{ icon('chevron-right', 20) }}{% endset %}
+      {{ row(step.label, lead=lead, trail=trail, href=step.href, cls='home-step') }}
+    {% else %}
+      {{ row(step.label, lead=lead, cls='home-step') }}
+    {% endif %}
 
-  {% if tomorrow_title %}
-    {% set trail %}{{ icon('chevron-right', 18) }}{% endset %}
-    {% set lead %}{{ icon('calendar-days', 18) }}{% endset %}
-    {{ row('Tomorrow · ' ~ tomorrow_title, lead=lead, trail=trail, href='/plan', cls='home-step') }}
-  {% endif %}
+    {% if tomorrow_title %}
+      {% set trail %}{{ icon('chevron-right', 20) }}{% endset %}
+      {% set lead %}{{ icon('calendar-days', 22) }}{% endset %}
+      {{ row('Tomorrow · ' ~ tomorrow_title, lead=lead, trail=trail, href='/plan', cls='home-step') }}
+    {% endif %}
+  </div>
 </main>
 {% endblock %}

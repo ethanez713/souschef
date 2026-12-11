@@ -8,14 +8,19 @@
 <link rel="icon" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
-{% if theme == 'dark' %}<meta name="theme-color" content="#15130E">
-{% elif theme == 'auto' %}<meta name="theme-color" content="#F8F6F1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#15130E" media="(prefers-color-scheme: dark)">
-{% else %}<meta name="theme-color" content="#F8F6F1">{% endif %}
+{% if theme == 'dark' %}<meta name="theme-color" content="#111512">
+{% elif theme == 'auto' %}<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111512" media="(prefers-color-scheme: dark)">
+<script>(function () {
+  var root = document.documentElement, query = window.matchMedia("(prefers-color-scheme: dark)");
+  function follow() { root.setAttribute("data-scheme", query.matches ? "dark" : "light"); }
+  follow();
+  if (query.addEventListener) query.addEventListener("change", follow);
+})();</script>
+{% else %}<meta name="theme-color" content="#FFFFFF">{% endif %}
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="{{ static_url('ds.css') }}">
 <link rel="stylesheet" href="{{ static_url('app.css') }}">
-<link rel="stylesheet" href="{{ static_url('picker.css') }}">
 <script src="{{ static_url('htmx.min.js') }}" defer></script>
 <script src="{{ static_url('picker.js') }}" defer></script>
 <script src="{{ static_url('add.js') }}" defer></script>
@@ -23,26 +28,39 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-{# Nav before the page so a keyboard user reaches it without tabbing the whole
-   pantry. It is fixed, so this order does not move it on screen. #}
+{# Header nav (desktop) and tab bar (phone) come before the page so a keyboard user
+   reaches them without tabbing the whole pantry. Only one of the two is displayed. #}
+{% set nav = [
+  ('home', '/', 'house', 'Home'),
+  ('recipes', '/recipes', 'book-open', 'Recipes'),
+  ('plan', '/plan', 'calendar-days', 'Plan'),
+  ('shopping', '/shopping', 'shopping-basket', 'Shop'),
+  ('pantry', '/pantry', 'refrigerator', 'Pantry'),
+] %}
+<header class="topbar">
+  <a class="brand" href="/" aria-label="SousChef home"><span class="brand-mark">{{ icon('cooking-pot', 20) }}</span><span>SousChef</span></a>
+  {% if user %}
+  <nav class="topnav" aria-label="Main">
+    {% for key, href, glyph, label in nav %}
+    <a href="{{ href }}" class="{{ 'on' if active == key }}"{% if active == key %} aria-current="page"{% endif %}>{{ icon(glyph, 18) }}<span>{{ label }}</span></a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  <div class="topbar-end">
+    <p id="sync-badge" class="sync-badge" role="status" hidden></p>
+    {% if user %}
+    <a class="btn ghost iconbtn" href="/settings" aria-label="Settings" title="Settings"{% if request.url.path.startswith('/settings') %} aria-current="page"{% endif %}>{{ icon('settings', 20) }}</a>
+    {% endif %}
+  </div>
+</header>
+{# The phone tab bar. A missing route never resolves an account, so its error page has none. #}
 {% if user %}
 <nav class="tabbar" aria-label="Main">
-  <a href="/" class="{{ 'on' if active == 'home' }}">{{ icon('house', 18) }}<span>Home</span></a>
-  <a href="/recipes" class="{{ 'on' if active == 'recipes' }}">{{ icon('book-open', 18) }}<span>Recipes</span></a>
-  <a href="/plan" class="{{ 'on' if active == 'plan' }}">{{ icon('calendar-days', 18) }}<span>Plan</span></a>
-  <a href="/shopping" class="{{ 'on' if active == 'shopping' }}">{{ icon('shopping-basket', 18) }}<span>Shop</span></a>
-  <a href="/pantry" class="{{ 'on' if active == 'pantry' }}">{{ icon('refrigerator', 18) }}<span>Pantry</span></a>
-  <a class="nav-extra {{ 'on' if request.url.path.startswith('/settings') }}" href="/settings">{{ icon('settings', 18) }}<span>Settings</span></a>
+  {% for key, href, glyph, label in nav %}
+  <a href="{{ href }}" class="{{ 'on' if active == key }}"{% if active == key %} aria-current="page"{% endif %}><span class="tab-icon">{{ icon(glyph, 20) }}</span><span>{{ label }}</span></a>
+  {% endfor %}
 </nav>
 {% endif %}
-{# A missing route never resolves an account, so its error page has no tab bar. #}
-<header class="topbar">
-  <a class="brand" href="/">SousChef</a>
-  <p id="sync-badge" class="sync-badge" role="status" hidden></p>
-  {% if user %}
-  <a class="btn ghost iconbtn settings-gear" href="/settings" aria-label="Settings" title="Settings">{{ icon('settings', 18) }}</a>
-  {% endif %}
-</header>
 
 {% block content %}{% endblock %}
 

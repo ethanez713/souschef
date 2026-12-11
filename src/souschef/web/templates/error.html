@@ -1,11 +1,15 @@
 {% extends "base.html" %}
+{% from "icons.html" import icon %}
 {% from "macros.html" import toast %}
 {% block title %}{{ title }} · SousChef{% endblock %}
 {% block content %}
 <main id="main">
   {% if toast_message %}{{ toast(toast_message) }}{% endif %}
-  <h1>{{ title }}</h1>
-  <p>{{ detail }}</p>
-  <div class="actions"><a class="btn" href="/">Home</a></div>
+  <div class="error-page">
+    <span class="empty-icon">{{ icon('circle-alert', 36) }}</span>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ detail }}</p>
+    <div class="actions"><a class="btn primary" href="/">{{ icon('house', 18) }}Back to home</a></div>
+  </div>
 </main>
 {% endblock %}

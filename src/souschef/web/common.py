@@ -34,6 +34,7 @@ from souschef.models import CanonicalIngredient, Cook, EventReason, InventoryEve
 from souschef.models.base import Base
 from souschef.planning.next_step import readiness_chip, recipe_readiness
 from souschef.planning.shopping import build_shopping_list, is_package_count
+from souschef.web.static_files import content_hash
 
 PLAN_DAYS = 10
 
@@ -283,8 +284,8 @@ STATIC_DIR = WEB_DIR.parent / "static"
 
 def _static_url(name: str) -> str:
     # Static files carry no Cache-Control, so browsers keep a stylesheet for a
-    # heuristic share of its age. The mtime in the URL makes an edit a new URL.
-    return f"/static/{name}?v={int((STATIC_DIR / name).stat().st_mtime)}"
+    # heuristic share of its age. The hash in the URL makes an edit a new URL.
+    return f"/static/{name}?v={content_hash(STATIC_DIR / name)}"
 
 
 templates.env.globals["static_url"] = _static_url

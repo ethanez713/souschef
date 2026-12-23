@@ -24,6 +24,7 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
+from souschef.config import REPO_ROOT
 from souschef.core.matching import IngredientMatcher, MatchResult
 
 # Lines that describe an amount without stating one.
@@ -159,12 +160,22 @@ def prepare_for_match(text: str) -> str:
     return _ASIDE_SPACE.sub(" ", cleaned).strip()
 
 
+def _use_bundled_tagger() -> None:
+    """Otherwise ingredient_parser downloads the model on import; a host may have no disk for it."""
+    import nltk
+
+    bundled = str(REPO_ROOT / "data" / "nltk")
+    if bundled not in nltk.data.path:
+        nltk.data.path.insert(0, bundled)
+
+
 def parse_line(text: str) -> ParsedIngredient:
     """Parse one ingredient line into structured fields.
 
     Falls back to treating the whole line as a name if the parser errors -- a
     bad parse should degrade to "needs review", never crash an import.
     """
+    _use_bundled_tagger()
     from ingredient_parser import parse_ingredient
 
     raw = text.strip()

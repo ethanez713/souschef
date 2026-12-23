@@ -26,6 +26,8 @@ data/receipts/
 data/cache/
 data/backups/
 backups/
+# Shipped with the app; a global *.zip rule must not drop it.
+!data/nltk/taggers/*.zip
 
 # Python
 venv/
@@ -58,3 +60,6 @@ docs/ux-journal*.md
 docs/ux-review.md
 docs/pantry-market-research.md
 CLAUDE.local.md
+
+# Vercel CLI
+.vercel/

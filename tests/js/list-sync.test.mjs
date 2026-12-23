@@ -173,3 +173,18 @@ function memory(initial) {
     },
   };
 }
+
+test("a hosted server gets longer to answer than one at home", async () => {
+  const timeoutAt = async (hostname) => {
+    globalThis.location = { hostname };
+    try {
+      const module = await import(`../../src/souschef/static/list-sync.js?host=${hostname}`);
+      return module.HEALTH_TIMEOUT_MS;
+    } finally {
+      delete globalThis.location;
+    }
+  };
+  assert.equal(await timeoutAt("laptop.tail1234.ts.net"), 3000);
+  assert.equal(await timeoutAt("localhost"), 3000);
+  assert.equal(await timeoutAt("kitchen.vercel.app"), 8000);
+});

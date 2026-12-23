@@ -10,7 +10,6 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import PlainTextResponse, Response
-from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from souschef import logconfig
@@ -32,6 +31,7 @@ from souschef.web.routes import (
     settings,
     shopping,
 )
+from souschef.web.static_files import ContentTaggedFiles
 
 
 @asynccontextmanager
@@ -45,7 +45,7 @@ async def lifespan(_app: FastAPI):  # noqa: ANN201
 # openapi_url is disabled alongside the docs UIs: with only those two off,
 # /openapi.json still served the full route schema to anonymous callers.
 app = FastAPI(title="SousChef", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.mount("/static", ContentTaggedFiles(directory=str(STATIC_DIR)), name="static")
 
 
 # Requests slower than this are logged as a warning. Everything here is a
@@ -62,16 +62,18 @@ def _origin_hostname(origin: str) -> str:
 
 @app.middleware("http")
 async def host_guard(request: Request, call_next):  # noqa: ANN001, ANN201
-    """Refuse a request that did not come through loopback or Tailscale.
+    """Refuse a request that did not come through loopback, Tailscale or a named host.
 
     Nothing checks who the caller is, so a public name that resolves here
     (DNS rebinding) must not be answered. Tailscale serve sets Host to the
     ``*.ts.net`` name and adds ``X-Forwarded-*``; those headers stay allowed.
+    ``SOUSCHEF_ALLOWED_HOSTS`` names a hosted install, whose platform admits only the owner.
     A state-changing request whose Origin names a different host is a form
     posted from another site.
     """
     host = request_hostname(request)
-    if host not in LOOPBACK_HOSTS and not host.endswith(".ts.net"):
+    named = LOOPBACK_HOSTS | get_settings().allowed_host_names
+    if host not in named and not host.endswith(".ts.net"):
         return PlainTextResponse("This host is not allowed", status_code=403)
     if request.method not in _SAFE_METHODS:
         origin = request.headers.get("origin")

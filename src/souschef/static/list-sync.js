@@ -2,7 +2,9 @@
 // /healthz answers; nothing here touches the network or the DOM's globals.
 
 export const STORAGE_KEY = "souschef.pendingTicks";
-export const HEALTH_TIMEOUT_MS = 3000;
+// A hosted server that has been idle takes a few seconds to start, and must not read as down.
+const HOME_SERVER = /(^|\.)(ts\.net|localhost|127\.0\.0\.1)$/;
+export const HEALTH_TIMEOUT_MS = HOME_SERVER.test(globalThis.location?.hostname ?? "localhost") ? 3000 : 8000;
 
 function asChecked(value) {
   if (value === true || value === 1 || value === "1") return true;

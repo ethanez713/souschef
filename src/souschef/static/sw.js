@@ -3,7 +3,7 @@
 // open that list and a read-only pantry when the server is unreachable.
 // No other page is cached; any other navigation that cannot reach the server goes to the
 // cached list, because the app reopens at its start URL (Home) after being killed.
-const SHELL = 'souschef-shell-v17';
+const SHELL = 'souschef-shell-v18';
 const ASSETS = [
   '/static/app.css', '/static/ds.css', '/static/fonts/fonts.css', '/static/htmx.min.js',
   '/static/list-sync.js', '/static/list-page.js',
@@ -51,10 +51,12 @@ function proxyAnsweredForStoppedServer(response) {
   return response.status === 502 || response.status === 504;
 }
 
-// The page's /healthz probe uses the same 3 s (HEALTH_TIMEOUT_MS in list-sync.js). With the
+// The page's /healthz probe waits as long (HEALTH_TIMEOUT_MS in list-sync.js). With the
 // laptop asleep the connection hangs instead of failing, and the app would sit on its splash
-// screen. The network is only abandoned when there is a cached copy to show instead.
-const REACH_TIMEOUT_MS = 3000;
+// screen. A hosted server that has been idle takes a few seconds to start, and must not read
+// as down. The network is only abandoned when there is a cached copy to show instead.
+const HOME_SERVER = /(^|\.)(ts\.net|localhost|127\.0\.0\.1)$/;
+const REACH_TIMEOUT_MS = HOME_SERVER.test(self.location.hostname) ? 3000 : 8000;
 
 function fetchOrGiveUp(request, init, hasFallback) {
   if (!hasFallback) return fetch(request, init);

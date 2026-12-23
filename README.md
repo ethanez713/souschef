@@ -149,3 +149,5 @@ MIT. Copyright (c) 2026 Ethan Zhou. See [LICENSE](LICENSE).
 IBM Plex Mono, Instrument Sans, and Piazzolla, the fonts in
 `src/souschef/static/fonts/`, are under the SIL Open Font License 1.1. Their
 license texts are in `THIRD_PARTY_LICENSES/`.
+
+The part-of-speech model in `data/nltk/` is the MIT-licensed averaged perceptron tagger.

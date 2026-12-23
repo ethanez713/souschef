@@ -265,7 +265,7 @@ def pantry_page(
     cleared: int = 0,
     staple: int = 0,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     return _pantry_page(
         request,
@@ -344,7 +344,7 @@ def check_item(
     q: str = Form(""),
     next_path: str = Form("", alias="next"),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     ingredient = db.get(CanonicalIngredient, ingredient_id)
     if ingredient is None:
@@ -364,7 +364,7 @@ def undo_pantry_event(
     q: str = Form(""),
     next_path: str = Form("", alias="next"),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     if undo_event(db, user.id, event_id) is not None:
         _sync_shopping(db, user.id)
@@ -383,7 +383,7 @@ def discard_stock(
     ingredient_id: int,
     q: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     ingredient = _catalog_ingredient(db, ingredient_id)
     event = discard_item(db, user.id, ingredient)
@@ -402,7 +402,7 @@ def set_restock_floor(
     clear: str = Form(""),
     q: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     ingredient = _catalog_ingredient(db, ingredient_id)
     item = get_or_create_item(db, user.id, ingredient)
@@ -432,7 +432,7 @@ def mark_always_have(
     ingredient_id: int,
     q: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Always have is a shared catalog flag. One kitchen, so write it directly."""
     ingredient = _catalog_ingredient(db, ingredient_id)
@@ -471,7 +471,7 @@ def add_to_pantry(
     package_unit: str = Form(""),
     again: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     # Only an *exact* catalog or learned-alias hit reuses an existing ingredient.
     # A fuzzy near-miss is not trusted here: coercing "vinegar" into "white

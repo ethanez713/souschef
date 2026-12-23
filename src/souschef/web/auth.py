@@ -32,7 +32,7 @@ def sole_user(db: Session) -> User:
     return user
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+def current_user(request: Request, db: Session = Depends(get_db, scope="function")) -> User:
     """FastAPI dependency: every request acts as the sole account."""
     user = sole_user(db)
     request.state.user = user

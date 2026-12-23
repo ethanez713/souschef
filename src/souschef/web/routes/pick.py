@@ -236,7 +236,7 @@ def pick_ingredient(
     request: Request,
     q: str = "",
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     asked = q.strip()
     needle = normalize(q)
@@ -257,7 +257,7 @@ def pick_recipe(
     request: Request,
     q: str = "",
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     asked = q.strip()
     needle = normalize(q)

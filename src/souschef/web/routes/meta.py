@@ -71,7 +71,7 @@ def manifest() -> JSONResponse:
 
 
 @router.get("/healthz")
-def healthz(db: Session = Depends(get_db)) -> JSONResponse:
+def healthz(db: Session = Depends(get_db, scope="function")) -> JSONResponse:
     """Liveness plus the misconfiguration that breaks stored credentials silently.
 
     An app that answers 200 while unable to decrypt the stored NYT cookie is

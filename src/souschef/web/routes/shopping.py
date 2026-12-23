@@ -565,14 +565,14 @@ def _render_shopping(
 def shopping_page(
     request: Request,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     return _render_shopping(request, db, user)
 
 
 @router.post("/shopping/generate")
 def generate_shopping(
-    user: User = Depends(auth.current_user), db: Session = Depends(get_db)
+    user: User = Depends(auth.current_user), db: Session = Depends(get_db, scope="function")
 ) -> Response:
     _sync_shopping(db, user.id)
     return RedirectResponse("/shopping", status_code=303)
@@ -584,7 +584,7 @@ def check_shopping_item(
     item_id: int,
     checked: str = Form(pattern=r"^[01]$"),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     # A list item carries no owner of its own; ownership lives on the parent
     # list, so that is what gets checked.
@@ -601,7 +601,7 @@ def check_shopping_item(
 def stock_shopping(
     request: Request,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     listing = live_list(db, user.id) or _sync_shopping(db, user.id)
     try:
@@ -647,7 +647,7 @@ def _restore_stocked_rows(db: Session, user_id: int, ingredient_ids: set[int]) -
 def undo_stock_shopping(
     stocked: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     events = _purchase_events(db, user.id, stocked)
     if events:
@@ -665,7 +665,7 @@ def add_shopping_item(
     package_qty: str = Form(""),
     package_unit: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     def show(message: str = "", *, word: str = "") -> HTMLResponse:
         return _render_shopping(
@@ -733,7 +733,7 @@ def have_shopping_item(
     request: Request,
     item_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     item = _item_on_list(db, live_list(db, user.id), item_id)
     if item is None:
@@ -799,7 +799,7 @@ def have_check(
     request: Request,
     ingredient_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     row = _check_of(db, user.id, ingredient_id, CheckKind.UNKNOWN)
     if row is None:
@@ -833,7 +833,7 @@ def need_check(
     request: Request,
     ingredient_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     row = _check_of(db, user.id, ingredient_id, CheckKind.UNKNOWN)
     if row is None:
@@ -854,7 +854,7 @@ def still_check(
     request: Request,
     ingredient_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     row = _check_of(db, user.id, ingredient_id, CheckKind.AUDIT)
     if row is None:
@@ -871,7 +871,7 @@ def amount_check(
     amount: str = Form(""),
     unit: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     row = _check_of(db, user.id, ingredient_id, CheckKind.AUDIT)
     if row is None:
@@ -910,7 +910,7 @@ def edit_shopping_amount(
     amount: str = Form(""),
     unit: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     item = _item_on_list(db, live_list(db, user.id), item_id)
     if item is None:
@@ -955,7 +955,7 @@ def undo_shopping_amount(
     unit: str = Form(""),
     amount_edited: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     restored = _parse_amount_undo(qty, unit, amount_edited)
     item = _item_on_list(db, live_list(db, user.id), item_id)
@@ -977,7 +977,7 @@ def skip_shopping_item(
     request: Request,
     item_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     item = _item_on_list(db, live_list(db, user.id), item_id)
     if item is None:
@@ -995,7 +995,7 @@ def unskip_shopping_item(
     request: Request,
     item_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     item = _item_on_list(db, live_list(db, user.id), item_id)
     if item is None:
@@ -1028,7 +1028,7 @@ def name_shopping_item(
     item_id: int,
     name: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     item = _item_on_list(db, live_list(db, user.id), item_id)
     if item is None:
@@ -1085,7 +1085,7 @@ def always_have_ingredient(
     request: Request,
     ingredient_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     ingredient = db.get(CanonicalIngredient, ingredient_id)
     if ingredient is None:

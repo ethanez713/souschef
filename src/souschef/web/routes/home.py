@@ -168,6 +168,6 @@ def dashboard(
     changed: int = 0,
     cooked_cook: int = 0,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     return render_home(request, db, user, changed=changed, cooked_cook=cooked_cook)

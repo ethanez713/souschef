@@ -211,7 +211,7 @@ def plan_page(
     blocked: int = 0,
     cooked_cook: int = 0,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     today, week_end = _horizon()
     past_start = today - timedelta(days=PAST_DAYS)
@@ -331,7 +331,7 @@ def _conflicts(db: Session, entry: MealPlanEntry, day: date) -> bool:
 async def add_to_plan(
     request: Request,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     form = await request.form()
     recipe_id = int(form.get("recipe_id") or 0)  # type: ignore[arg-type]
@@ -385,7 +385,7 @@ def plan_day(
     plan_date: date = Form(...),
     choice: str = Form(...),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Put one thing on one day: a recipe ("r:<id>") or a night off ("n:<title>")."""
     kind, _, value = choice.partition(":")
@@ -406,7 +406,7 @@ def plan_day(
 def restore_plan_entry(
     request: Request,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Put back the meal a remove-toast Undo describes. The entry itself is already gone."""
     fields = _restore_params(request.query_params)
@@ -434,7 +434,7 @@ def move_plan_entry(
     entry_id: int,
     plan_date: date = Form(...),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     entry = _owned(db, MealPlanEntry, entry_id, user, "plan entry")
     if entry.cooked_at is not None or entry.skipped_at is not None:
@@ -462,7 +462,7 @@ def set_plan_servings(
     entry_id: int,
     servings: int = Form(..., ge=1, le=MAX_SERVINGS),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     entry = _owned(db, MealPlanEntry, entry_id, user, "plan entry")
     if entry.recipe is None or entry.cooked_at is not None or entry.skipped_at is not None:
@@ -478,7 +478,7 @@ def set_plan_servings(
 def remove_from_plan(
     entry_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     entry = db.get(MealPlanEntry, entry_id)
     if entry is None or entry.user_id != user.id:
@@ -505,7 +505,7 @@ def skip_meal(
     entry_id: int,
     next_path: str = Form("/", alias="next"),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Keep the plan entry and debit nothing. The meal didn't happen."""
     entry = _owned(db, MealPlanEntry, entry_id, user, "plan entry")

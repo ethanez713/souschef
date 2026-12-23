@@ -136,7 +136,7 @@ def cook_preview(
     entry: int = 0,
     servings: int = 0,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     plan_entry = None
@@ -152,7 +152,7 @@ async def mark_cooked(
     request: Request,
     recipe_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     form = await request.form()
@@ -249,7 +249,7 @@ def undo_marked_cook(
     cook_id: int,
     next_path: str = Form("", alias="next"),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     cook = db.get(Cook, cook_id)

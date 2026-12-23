@@ -65,7 +65,7 @@ def _settings_page(
 def settings_page(
     request: Request,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     return _settings_page(request, db, user)
 
@@ -88,7 +88,7 @@ def set_units(
     unit_system: str = Form(...),
     show_alt_units: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     if unit_system in ("us", "metric"):
         user.unit_system = unit_system
@@ -102,7 +102,7 @@ def add_staple(
     request: Request,
     name: str = Form(...),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Assume a staple. An exact catalog hit is reused; anything else is created,
     the same way naming a recipe line creates a food the catalog doesn't have.
@@ -142,7 +142,7 @@ def add_staple(
 def clear_staple(
     ingredient_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     ingredient = db.get(CanonicalIngredient, ingredient_id)
     if ingredient is None:
@@ -167,7 +167,7 @@ def save_nyt_cookie(
     request: Request,
     cookie: str = Form(...),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Store this user's NYT session cookie, encrypted.
 
@@ -193,7 +193,7 @@ def save_nyt_cookie(
 
 @router.post("/settings/nyt-cookie/delete")
 def delete_nyt_cookie(
-    user: User = Depends(auth.current_user), db: Session = Depends(get_db)
+    user: User = Depends(auth.current_user), db: Session = Depends(get_db, scope="function")
 ) -> Response:
     credential = _nyt_credential(db, user)
     if credential is not None:

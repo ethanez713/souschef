@@ -244,7 +244,7 @@ def recipes_page(
     archived: int = 0,
     toast: str = "",
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     suggestions = suggest(db, user.id, limit=200)
     needle = q.strip().casefold()
@@ -417,7 +417,7 @@ def recipe_detail(
     toast: str = "",
     planned: str = "",
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     if toast == "Saved":
@@ -450,7 +450,7 @@ def create_recipe_from_form(
     ingredients: str = Form(""),
     method: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     parsed, error = _parse_recipe_form(title, servings, minutes, source_url, ingredients, method)
     if parsed is None:
@@ -486,7 +486,7 @@ def import_recipe(
     request: Request,
     url: str = Form(...),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     try:
         result = import_from_url(db, user.id, url)
@@ -507,7 +507,7 @@ def paste_recipe(
     save: str = Form(""),
     edit: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     raw = parse_pasted_recipe(text)
     if not raw.is_usable:
@@ -591,7 +591,7 @@ def correct_recipe_match(
     raw_text: str = Form(...),
     name: str = Form(...),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     lines = [line for line in recipe.ingredients if line.raw_text == raw_text]
@@ -626,7 +626,7 @@ def remember_servings(
     recipe_id: int,
     servings: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     count = _whole_number(servings)
@@ -640,7 +640,7 @@ def ignore_recipe_line(
     recipe_id: int,
     raw_text: str = Form(...),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     lines = [line for line in recipe.ingredients if line.raw_text == raw_text]
@@ -658,7 +658,7 @@ def edit_recipe_form(
     request: Request,
     recipe_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     return _render_recipe_form(
@@ -681,7 +681,7 @@ def save_recipe_edit(
     ingredients: str = Form(""),
     method: str = Form(""),
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     parsed, error = _parse_recipe_form(title, servings, minutes, source_url, ingredients, method)
@@ -720,7 +720,7 @@ def save_recipe_edit(
 def archive_recipe(
     recipe_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     recipe.is_archived = True
@@ -731,7 +731,7 @@ def archive_recipe(
 def restore_recipe(
     recipe_id: int,
     user: User = Depends(auth.current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
     recipe.is_archived = False

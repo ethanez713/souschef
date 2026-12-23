@@ -6,7 +6,7 @@ import enum
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, Enum, Float, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import Date, Enum, Float, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from souschef.models.base import Base, OwnedMixin, TimestampMixin, utcnow
@@ -137,8 +137,8 @@ class InventoryEvent(Base, OwnedMixin):
 
     # Provenance: "shopping:7", "recipe:44", "user". Enough to trace any number
     # on screen back to the thing that caused it.
-    source_ref: Mapped[str | None] = mapped_column(String(64))
-    note: Mapped[str | None] = mapped_column(String(300))
+    source_ref: Mapped[str | None] = mapped_column()
+    note: Mapped[str | None] = mapped_column()
 
     def __repr__(self) -> str:
         return (

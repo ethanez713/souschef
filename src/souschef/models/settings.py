@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 from datetime import datetime
 
-from sqlalchemy import Enum, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import Enum, LargeBinary, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from souschef.models.base import Base, OwnedMixin, TimestampMixin
@@ -19,7 +19,7 @@ class AppSetting(Base, TimestampMixin):
 
     __tablename__ = "app_setting"
 
-    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[str | None] = mapped_column(Text)
 
 
@@ -58,7 +58,7 @@ class StoredCredential(Base, OwnedMixin, TimestampMixin):
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
 
     # Non-sensitive metadata so the UI can show status without decrypting.
-    label: Mapped[str | None] = mapped_column(String(120))
+    label: Mapped[str | None] = mapped_column()
     last_used_at: Mapped[datetime | None] = mapped_column()
     last_success_at: Mapped[datetime | None] = mapped_column()
     is_working: Mapped[bool] = mapped_column(default=True)

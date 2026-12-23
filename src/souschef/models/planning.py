@@ -6,7 +6,7 @@ import enum
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, Enum, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Date, Enum, Float, ForeignKey, Index, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from souschef.models.base import Base, OwnedMixin, TimestampMixin
@@ -37,7 +37,7 @@ class MealPlanEntry(Base, OwnedMixin, TimestampMixin):
         ForeignKey("recipe.id", ondelete="CASCADE"), index=True
     )
     # For nights that aren't a recipe: "leftovers", "eating out".
-    freeform_title: Mapped[str | None] = mapped_column(String(200))
+    freeform_title: Mapped[str | None] = mapped_column()
 
     servings: Mapped[int] = mapped_column(Integer, default=4)
 
@@ -65,7 +65,7 @@ class ShoppingList(Base, OwnedMixin, TimestampMixin):
     __tablename__ = "shopping_list"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(200), default="Weekly shop")
+    name: Mapped[str] = mapped_column(default="Weekly shop")
     status: Mapped[ShoppingListStatus] = mapped_column(
         Enum(ShoppingListStatus, native_enum=False, length=12),
         default=ShoppingListStatus.DRAFT,
@@ -102,25 +102,25 @@ class ShoppingListItem(Base):
         ForeignKey("canonical_ingredient.id", ondelete="SET NULL"), index=True
     )
     # Free-text fallback for things with no canonical entry (paper towels).
-    label: Mapped[str] = mapped_column(String(200))
+    label: Mapped[str] = mapped_column()
 
     # What the plan actually requires, in base units.
     needed_qty: Mapped[float] = mapped_column(Float, default=0.0)
-    needed_unit: Mapped[str | None] = mapped_column(String(16))
+    needed_unit: Mapped[str | None] = mapped_column()
 
     # What you'd actually buy, rounded up to a real package: needing 300 g of
     # rice means buying one 1 kg bag, not "300 g of rice".
     purchase_qty: Mapped[float | None] = mapped_column(Float)
-    purchase_unit: Mapped[str | None] = mapped_column(String(32))
-    purchase_note: Mapped[str | None] = mapped_column(String(200))
+    purchase_unit: Mapped[str | None] = mapped_column()
+    purchase_note: Mapped[str | None] = mapped_column()
 
     source: Mapped[ItemSource] = mapped_column(
         Enum(ItemSource, native_enum=False, length=10), default=ItemSource.RECIPE
     )
     # Which planned recipes drove this, for "why is this on my list?".
-    driven_by: Mapped[str | None] = mapped_column(String(500))
+    driven_by: Mapped[str | None] = mapped_column()
 
-    aisle: Mapped[str | None] = mapped_column(String(60))
+    aisle: Mapped[str | None] = mapped_column()
     is_checked: Mapped[bool] = mapped_column(default=False)
     # Written to the ledger from this list. Kept while the line is still needed
     # so it cannot be purchased twice; dropped once it is not, so the next time

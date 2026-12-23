@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import date
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -12,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from souschef.config import local_today
 from souschef.core.inventory import (
     confirm_level,
     live_events,
@@ -406,7 +406,7 @@ def _on_hand_level(ingredient: CanonicalIngredient, needed_qty: float) -> float:
 def _list_for_page(db: Session, user_id: int):
     """The live list. A build runs only when nothing is stored or the window rolled past today."""
     active = live_list(db, user_id)
-    today = date.today()
+    today = local_today()
     if active is None or active.covers_from is None or active.covers_from < today:
         return _sync_shopping(db, user_id)
     return active

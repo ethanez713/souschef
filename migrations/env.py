@@ -1,7 +1,8 @@
 """Alembic environment.
 
 The database URL comes from application settings rather than alembic.ini, so
-migrations always target the same database the app does.
+migrations always target the same database the app does. ``souschef.schema`` passes
+another one in ``config.attributes["url"]`` to migrate a snapshot.
 """
 
 from __future__ import annotations
@@ -9,13 +10,13 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, pool
 
 from souschef.config import get_settings
 from souschef.models import Base
 
 config = context.config
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+url = config.attributes.get("url") or get_settings().sqlalchemy_url
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -25,7 +26,7 @@ target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=config.get_main_option("sqlalchemy.url"),
+        url=url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -38,11 +39,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = create_engine(url, poolclass=pool.NullPool)
     with connectable.connect() as connection:
         context.configure(
             connection=connection,

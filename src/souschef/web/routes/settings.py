@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from souschef.config import get_settings
+from souschef.config import get_settings, local_today
 from souschef.core.crypto import encrypt
 from souschef.core.matching import IngredientMatcher, MatchMethod
 from souschef.db import get_db
@@ -185,7 +183,7 @@ def save_nyt_cookie(
         db.add(credential)
 
     credential.ciphertext = encrypt(value)
-    credential.label = f"Saved {date.today().isoformat()}"
+    credential.label = f"Saved {local_today().isoformat()}"
     credential.is_working = True
     db.flush()
     return RedirectResponse("/settings", status_code=303)

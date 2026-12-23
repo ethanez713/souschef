@@ -6,7 +6,7 @@ import enum
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Enum, Float, ForeignKey, Index, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from souschef.models.base import Base, OwnedMixin, TimestampMixin
@@ -34,18 +34,18 @@ class Recipe(Base, OwnedMixin, TimestampMixin):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String(300), index=True)
+    title: Mapped[str] = mapped_column(index=True)
     source: Mapped[RecipeSource] = mapped_column(
         Enum(RecipeSource, native_enum=False, length=12), default=RecipeSource.MANUAL
     )
-    source_url: Mapped[str | None] = mapped_column(String(1000))
+    source_url: Mapped[str | None] = mapped_column()
     # Stable id at the source, so re-importing updates rather than duplicates.
-    external_id: Mapped[str | None] = mapped_column(String(120))
+    external_id: Mapped[str | None] = mapped_column()
 
-    author: Mapped[str | None] = mapped_column(String(200))
+    author: Mapped[str | None] = mapped_column()
     description: Mapped[str | None] = mapped_column(Text)
     instructions: Mapped[str | None] = mapped_column(Text)
-    image_url: Mapped[str | None] = mapped_column(String(1000))
+    image_url: Mapped[str | None] = mapped_column()
 
     servings: Mapped[int] = mapped_column(Integer, default=4)
     # The servings last planned or cooked; a new plan starts here, not at the recipe's own number.
@@ -103,7 +103,7 @@ class RecipeIngredient(Base):
     recipe_id: Mapped[int] = mapped_column(ForeignKey("recipe.id", ondelete="CASCADE"), index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
 
-    raw_text: Mapped[str] = mapped_column(String(500))
+    raw_text: Mapped[str] = mapped_column()
 
     ingredient_id: Mapped[int | None] = mapped_column(
         ForeignKey("canonical_ingredient.id", ondelete="SET NULL"), index=True
@@ -113,8 +113,8 @@ class RecipeIngredient(Base):
     match_confidence: Mapped[float] = mapped_column(Float, default=0.0)
 
     quantity: Mapped[float | None] = mapped_column(Float)
-    unit: Mapped[str | None] = mapped_column(String(32))
-    preparation: Mapped[str | None] = mapped_column(String(200))  # "finely chopped"
+    unit: Mapped[str | None] = mapped_column()
+    preparation: Mapped[str | None] = mapped_column()  # "finely chopped"
 
     # "Salt and pepper to taste" -- has no meaningful quantity and must never
     # block a recipe from being cookable or land on a shopping list.

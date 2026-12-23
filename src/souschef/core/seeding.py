@@ -7,6 +7,7 @@ new aliases without duplicating or clobbering aliases the user has learned.
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from pathlib import Path
 
 from sqlalchemy import select
@@ -65,16 +66,20 @@ def seed_ingredients(session: Session, path: Path | None = None) -> tuple[int, i
         ing.shelf_life_days = rec.get("shelf_life_days")
         ing.is_staple = bool(rec.get("is_staple", False))
 
-        session.flush()  # assign ing.id for the alias rows
+    session.flush()  # assign ids for the alias rows
 
+    known_aliases: dict[int, list[IngredientAlias]] = defaultdict(list)
+    for alias in session.scalars(select(IngredientAlias)):
+        known_aliases[alias.ingredient_id].append(alias)
+
+    for rec in records:
+        ing = existing[normalize(rec["name"])]
         # The canonical name is itself an alias, so exact lookups hit the index.
         alias_texts = {normalize(rec["name"])}
         alias_texts.update(normalize(a) for a in rec.get("aliases", []))
         alias_texts.discard("")
 
-        aliases = session.scalars(
-            select(IngredientAlias).where(IngredientAlias.ingredient_id == ing.id)
-        ).all()
+        aliases = known_aliases[ing.id]
         # A seed alias the seed file dropped would keep resolving to the old food
         # ("smoked paprika" stayed paprika after it became its own ingredient).
         # Aliases a user taught are theirs and are never pruned.

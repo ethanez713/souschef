@@ -28,6 +28,7 @@ REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", d
 
 # Anything matching these gets redacted before it reaches a handler.
 _SENSITIVE_PATTERNS = [
+    re.compile(r"(postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:)[^@\s]+", re.IGNORECASE),
     re.compile(r"(NYT-S=)[^\s;\"']+", re.IGNORECASE),
     re.compile(r"(souschef_session=)[^\s;\"']+", re.IGNORECASE),
     re.compile(r"((?:api[_-]?key|token|secret|password|cookie)[\"']?\s*[:=]\s*[\"']?)[^\s,;\"'}]+",
@@ -120,7 +121,7 @@ def log_startup(settings: Any) -> None:
     logger = get_logger("souschef.startup")
     logger.info("SousChef starting")
     logger.info("  data dir       : %s", settings.data_dir)
-    logger.info("  database       : %s", settings.db_path)
+    logger.info("  database       : %s", settings.database_label)
     logger.info("  files          : %s", settings.storage_backend)
     logger.info("  external calls : %s", "BLOCKED" if settings.no_external else "allowed")
     logger.info("  log level      : %s", settings.log_level)

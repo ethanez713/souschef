@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from datetime import date
 from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -12,6 +11,7 @@ from rapidfuzz import fuzz
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from souschef.config import local_today
 from souschef.core.inventory import (
     confirm_level,
     discard_item,
@@ -217,7 +217,7 @@ def _pantry_page(
     status_code: int = 200,
 ) -> HTMLResponse:
     views = pantry_view(db, user.id, include_empty=True)
-    freshness = freshness_by_ingredient(db, user.id, views, date.today())
+    freshness = freshness_by_ingredient(db, user.id, views, local_today())
     if q.strip():
         views = _search_pantry(views, q)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import enum
 
-from sqlalchemy import Enum, Float, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import Enum, Float, ForeignKey, Index, Integer, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from souschef.models.base import Base, TimestampMixin
@@ -52,21 +52,21 @@ class CanonicalIngredient(Base, TimestampMixin):
     __tablename__ = "canonical_ingredient"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True, index=True)
-    plural_name: Mapped[str | None] = mapped_column(String(120))
+    name: Mapped[str] = mapped_column(unique=True, index=True)
+    plural_name: Mapped[str | None] = mapped_column()
     category: Mapped[IngredientCategory] = mapped_column(
         Enum(IngredientCategory, native_enum=False, length=20),
         default=IngredientCategory.OTHER,
         index=True,
     )
-    aisle: Mapped[str | None] = mapped_column(String(60))
+    aisle: Mapped[str | None] = mapped_column()
 
     tracking_mode: Mapped[TrackingMode] = mapped_column(
         Enum(TrackingMode, native_enum=False, length=10), default=TrackingMode.BULK
     )
 
     # Canonical storage unit: "g", "ml", or "count".
-    base_unit: Mapped[str] = mapped_column(String(16), default="g")
+    base_unit: Mapped[str] = mapped_column(default="g")
 
     # Bridges volume and mass. Without this, "2 cups flour" and "5 lb flour"
     # are incommensurable and the whole reconciliation breaks down.
@@ -79,16 +79,16 @@ class CanonicalIngredient(Base, TimestampMixin):
     # What a single purchasable package looks like, for rounding shopping
     # quantities to something you can actually buy.
     package_qty: Mapped[float | None] = mapped_column(Float)
-    package_unit: Mapped[str | None] = mapped_column(String(16))
+    package_unit: Mapped[str | None] = mapped_column()
 
     # Singular retail container ("can", "bag"). Fresh produce leaves this empty
     # so the add form leads with the count noun instead.
-    package_noun: Mapped[str | None] = mapped_column(String(40))
-    package_source: Mapped[str | None] = mapped_column(String(200))
+    package_noun: Mapped[str | None] = mapped_column()
+    package_source: Mapped[str | None] = mapped_column()
 
     # Singular word a counted ingredient is counted in ("clove", "can"); without one
     # the ingredient's own name is pluralised.
-    count_noun: Mapped[str | None] = mapped_column(String(40))
+    count_noun: Mapped[str | None] = mapped_column()
 
     shelf_life_days: Mapped[int | None] = mapped_column(Integer)
 
@@ -100,7 +100,7 @@ class CanonicalIngredient(Base, TimestampMixin):
     # user's Always have list is everyone's (README → Accounts).
     is_staple: Mapped[bool] = mapped_column(default=False)
 
-    notes: Mapped[str | None] = mapped_column(String(500))
+    notes: Mapped[str | None] = mapped_column()
 
     aliases: Mapped[list[IngredientAlias]] = relationship(
         back_populates="ingredient", cascade="all, delete-orphan"
@@ -141,9 +141,9 @@ class IngredientAlias(Base, TimestampMixin):
         ForeignKey("canonical_ingredient.id", ondelete="CASCADE"), index=True
     )
     # Lowercased, punctuation-stripped form used for lookup.
-    normalized_text: Mapped[str] = mapped_column(String(200))
+    normalized_text: Mapped[str] = mapped_column()
     # What was actually seen, kept for debugging bad matches.
-    raw_text: Mapped[str] = mapped_column(String(200))
+    raw_text: Mapped[str] = mapped_column()
     source: Mapped[AliasSource] = mapped_column(
         Enum(AliasSource, native_enum=False, length=10), default=AliasSource.SEED
     )

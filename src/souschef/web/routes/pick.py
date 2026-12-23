@@ -7,7 +7,7 @@ exact, then prefix, then rapidfuzz over catalog names and aliases.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -15,6 +15,7 @@ from rapidfuzz import fuzz
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from souschef.config import local_today
 from souschef.core.belief import aware
 from souschef.core.inventory import pantry_view
 from souschef.core.matching import normalize
@@ -197,7 +198,7 @@ def _recipe_rows(db: Session, user_id: int, recipes: list[Recipe]) -> list[PickR
     if not recipes:
         return []
     today_views = pantry_view(db, user_id)
-    today = date.today()
+    today = local_today()
     gone = probably_gone_ids(db, user_id, today_views, today)
     pantry = {view.ingredient.id: view for view in today_views if view.ingredient.id not in gone}
     rows: list[PickRow] = []

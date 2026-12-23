@@ -25,6 +25,8 @@ def utcnow() -> datetime:
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
+    # Text columns declare no length: SQLite ignores one and Postgres rejects the row, and
+    # imported recipe text has no natural limit.
     type_annotation_map = {datetime: DateTime(timezone=True)}
 
 

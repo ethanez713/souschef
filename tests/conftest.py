@@ -1,7 +1,7 @@
 """Shared fixtures.
 
-Tests run against a real SQLite file in a temp directory rather than in-memory,
-so they exercise the same engine, pragmas and migration path as production.
+Tests run against a real SQLite file in a temp directory rather than in-memory, or against
+the Postgres database in SOUSCHEF_TEST_DATABASE_URL, so they exercise a production engine.
 """
 
 from __future__ import annotations
@@ -12,7 +12,19 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import make_url, text
 from sqlalchemy.orm import Session
+
+
+def _throwaway_database_url() -> str:
+    """Postgres when SOUSCHEF_TEST_DATABASE_URL is set, otherwise SQLite.
+
+    Every test empties every table, so only a server on this machine is accepted.
+    """
+    url = os.environ.get("SOUSCHEF_TEST_DATABASE_URL", "")
+    if url and make_url(url).host not in {"127.0.0.1", "localhost"}:
+        raise RuntimeError("SOUSCHEF_TEST_DATABASE_URL must point at this machine")
+    return url
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -22,6 +34,7 @@ def _isolate_settings(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None
     os.environ["SOUSCHEF_DATA_DIR"] = str(data_dir)
     os.environ["SOUSCHEF_NO_EXTERNAL"] = "true"
     os.environ["SOUSCHEF_SECRET_KEY"] = "0" * 64
+    os.environ["SOUSCHEF_DATABASE_URL"] = _throwaway_database_url()
 
     from souschef.config import get_settings
 
@@ -45,8 +58,13 @@ def session(_schema: None) -> Iterator[Session]:
     from souschef.models import Base
 
     engine = get_engine()
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql":
+        tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+        with engine.begin() as connection:
+            connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY"))
+    else:
+        Base.metadata.drop_all(engine)
+        Base.metadata.create_all(engine)
 
     from souschef.db import get_session_factory
 

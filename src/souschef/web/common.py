@@ -13,6 +13,7 @@ from jinja2 import pass_context
 from sqlalchemy.orm import Session
 
 from souschef import logconfig
+from souschef.config import local_today
 from souschef.core.matching import IngredientMatcher, MatchMethod
 from souschef.core.units import (
     NeedsPackage,
@@ -375,7 +376,7 @@ def _on_hand(view) -> bool:  # noqa: ANN001
 
 
 def _horizon() -> tuple[date, date]:
-    today = date.today()
+    today = local_today()
     return today, today + timedelta(days=PLAN_DAYS - 1)
 
 

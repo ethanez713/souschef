@@ -30,6 +30,7 @@ from enum import StrEnum
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from souschef.config import local_today
 from souschef.core.inventory import PantryView, known_ingredient_ids, pantry_view
 from souschef.core.recipes import RequirementSet, recipe_requirements
 from souschef.core.spoilage import Freshness, freshness_by_ingredient
@@ -175,7 +176,7 @@ def score_recipe(
     An ingredient with no count is neither on hand nor missing. ``pantry`` may
     omit empty rows; a known level of zero is still missing, not a check.
     """
-    today = today or datetime.now(UTC).date()
+    today = today or local_today()
     requirements = recipe_requirements(session, recipe, servings=servings)
     if known_ids is None:
         known_ids = known_ingredient_ids(session, recipe.user_id)
@@ -305,7 +306,7 @@ def suggest(
 ) -> list[Suggestion]:
     """Rank one user's library against their pantry."""
     views = pantry_view(session, user_id)
-    gone = probably_gone_ids(session, user_id, views, today or date.today())
+    gone = probably_gone_ids(session, user_id, views, today or local_today())
     pantry = {v.ingredient.id: v for v in views if v.ingredient.id not in gone}
     known = known_ingredient_ids(session, user_id)
 

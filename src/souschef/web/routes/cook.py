@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from souschef.config import local_today
 from souschef.core.cooking import record_cook, undo_cook
 from souschef.core.inventory import known_ingredient_ids, pantry_view, physical_of
 from souschef.core.recipes import recipe_requirements
@@ -31,7 +32,7 @@ router = APIRouter()
 
 def _cook_dates(today: date | None = None) -> list[date]:
     """Today, then back through the days a missed cook can still be logged."""
-    today = today or date.today()
+    today = today or local_today()
     return [today - timedelta(days=offset) for offset in range(PAST_DAYS + 1)]
 
 
@@ -49,7 +50,7 @@ def _parse_cook_date(raw: str, today: date | None = None) -> date | None:
 
 
 def _cook_when(cooked_on: date) -> datetime:
-    if cooked_on >= date.today():
+    if cooked_on >= local_today():
         return datetime.now(UTC)
     noon = datetime.min.time().replace(hour=12)
     return datetime.combine(cooked_on, noon, tzinfo=UTC)
@@ -107,7 +108,7 @@ def _cook_page(
     for row in debits:
         row["over"] = row["quantity"] > row["have"] + 1e-6
 
-    today = date.today()
+    today = local_today()
     cooked_on = today
     if plan_entry is not None and plan_entry.plan_date in set(_cook_dates(today)):
         cooked_on = plan_entry.plan_date
@@ -177,7 +178,7 @@ async def mark_cooked(
             status_code=400,
         )
     if cooked_on is None:
-        cooked_on = date.today()
+        cooked_on = local_today()
 
     proposed: dict[int, float] = {}
     posted: dict[int, float] = {}

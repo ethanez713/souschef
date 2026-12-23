@@ -17,6 +17,7 @@ from souschef.config import Settings, ensure_local_secrets
 @pytest.fixture
 def install(tmp_path, monkeypatch) -> Iterator[Settings]:  # noqa: ANN001
     """A throwaway install with nothing supplied by the environment."""
+    monkeypatch.setenv("SOUSCHEF_DATABASE_URL", "")
     monkeypatch.setenv("SOUSCHEF_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SOUSCHEF_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.delenv("SOUSCHEF_SESSION_SECRET", raising=False)
@@ -61,6 +62,7 @@ def test_an_existing_session_secret_file_still_loads(install: Settings) -> None:
 
 
 def test_environment_wins_over_generated_keys(tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setenv("SOUSCHEF_DATABASE_URL", "")
     monkeypatch.setenv("SOUSCHEF_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setenv("SOUSCHEF_SESSION_SECRET", "from-the-environment")
     monkeypatch.delenv("SOUSCHEF_SECRET_KEY", raising=False)

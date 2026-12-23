@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
 
 from souschef.config import get_settings
 from souschef.storage import Storage
@@ -17,60 +20,62 @@ def _snapshots(storage: Storage) -> list[str]:
 
 def cmd_init(_args: argparse.Namespace) -> int:
     """Create the schema, generate missing keys, and load the ingredient catalog."""
-    from alembic import command
-    from alembic.config import Config
-
-    from souschef.config import REPO_ROOT, ensure_local_secrets
+    from souschef.config import ensure_local_secrets
     from souschef.core.seeding import seed_ingredients
     from souschef.db import session_scope
+    from souschef.schema import upgrade_schema
 
     settings = get_settings()
-    created = ensure_local_secrets()
-    if created:
-        print(f"Generated {', '.join(created)} in {settings.config_dir}")
+    generated = ensure_local_secrets()
+    if generated:
+        print(f"Generated {', '.join(generated)} in {settings.config_dir}")
 
-    config = Config(str(REPO_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(REPO_ROOT / "migrations"))
-    command.upgrade(config, "head")
+    if not settings.database_url:
+        settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+    upgrade_schema(settings.sqlalchemy_url)
 
     with session_scope() as session:
-        created, updated, aliases = seed_ingredients(session)  # type: ignore[assignment]
+        created, updated, aliases = seed_ingredients(session)
     print(f"Catalog ready: {created} new, {updated} updated, {aliases} aliases added.")
     return 0
 
 
-def cmd_backup(args: argparse.Namespace) -> int:
-    """Snapshot the database into the storage backend."""
-    import sqlite3
-    from datetime import UTC, datetime
-
+def _save_snapshot() -> str:
+    """Snapshot the configured database into storage and return its key."""
+    from souschef.snapshots import snapshot_postgres, snapshot_sqlite
     from souschef.storage import get_storage
 
     settings = get_settings()
-    if not settings.db_path.is_file():  # type: ignore[union-attr]
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    key = f"{BACKUP_PREFIX}/{_snapshot_stem()}-{stamp}.db"
+    with tempfile.TemporaryDirectory() as scratch:
+        staged = Path(scratch) / "snapshot.db"
+        if settings.database_url:
+            snapshot_postgres(settings.sqlalchemy_url, staged)
+        else:
+            snapshot_sqlite(settings.db_path, staged)
+        get_storage().write(key, staged.read_bytes())
+    return key
+
+
+def _snapshot_stem() -> str:
+    """Hosted and local snapshots share a directory; each is pruned on its own."""
+    return "hosted" if get_settings().database_url else "souschef"
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    """Snapshot the database into the storage backend."""
+    from souschef.storage import get_storage
+
+    settings = get_settings()
+    if not settings.database_url and not settings.db_path.is_file():
         print(f"No database at {settings.db_path}", file=sys.stderr)
         return 1
 
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    staged = settings.db_path.with_name(f".backup-{stamp}.db")  # type: ignore[union-attr]
-    # SQLite's own backup API, not a file copy: copying a database that is
-    # mid-write produces a torn file that reads fine and restores broken.
-    source = sqlite3.connect(settings.db_path)  # type: ignore[arg-type]
-    try:
-        target = sqlite3.connect(staged)
-        try:
-            source.backup(target)
-        finally:
-            target.close()
-    finally:
-        source.close()
-
+    key = _save_snapshot()
     storage = get_storage()
-    key = f"{BACKUP_PREFIX}/souschef-{stamp}.db"
-    storage.write(key, staged.read_bytes())
-    staged.unlink()
-
-    snapshots = _snapshots(storage)
+    prefix = f"{BACKUP_PREFIX}/{_snapshot_stem()}-"
+    snapshots = [k for k in _snapshots(storage) if k.startswith(prefix)]
     stale = snapshots[: max(0, len(snapshots) - args.keep)]
     for old in stale:
         storage.delete(old)
@@ -82,7 +87,7 @@ def cmd_backup(args: argparse.Namespace) -> int:
 
 
 def cmd_restore(args: argparse.Namespace) -> int:
-    """Replace the live database with a snapshot. Stop the app first."""
+    """Replace the live database with a snapshot. Stop a local app first."""
     from souschef.storage import get_storage
 
     settings = get_settings()
@@ -104,25 +109,38 @@ def cmd_restore(args: argparse.Namespace) -> int:
         print(f"No such snapshot: {key}", file=sys.stderr)
         return 1
 
-    data = storage.read(key)
-    if settings.db_path.is_file():  # type: ignore[union-attr]
-        aside = settings.db_path.with_name(  # type: ignore[union-attr]
-            settings.db_path.name + ".replaced"  # type: ignore[union-attr]
-        )
-        settings.db_path.replace(aside)  # type: ignore[union-attr]
+    if settings.database_url:
+        _restore_hosted(storage.read(key))
+    else:
+        _restore_file(settings.db_path, storage.read(key))
+    print(f"Restored {key} into {settings.database_label}")
+    return 0
+
+
+def _restore_hosted(data: bytes) -> None:
+    from souschef.snapshots import has_data, restore_postgres
+
+    url = get_settings().sqlalchemy_url
+    if has_data(url):
+        print(f"Previous database saved as {_save_snapshot()}")
+    with tempfile.TemporaryDirectory() as scratch:
+        staged = Path(scratch) / "snapshot.db"
+        staged.write_bytes(data)
+        print(f"Copied {restore_postgres(staged, url)} rows")
+
+
+def _restore_file(db_path: Path, data: bytes) -> None:
+    if db_path.is_file():
+        aside = db_path.with_name(db_path.name + ".replaced")
+        db_path.replace(aside)
         print(f"Previous database moved to {aside}")
-    settings.db_path.write_bytes(data)  # type: ignore[union-attr]
-    settings.db_path.chmod(0o600)  # type: ignore[union-attr]
+    db_path.write_bytes(data)
+    db_path.chmod(0o600)
 
     # A leftover write-ahead log belongs to the database that was just replaced;
     # SQLite would replay it into the restored one and corrupt it.
     for suffix in ("-wal", "-shm"):
-        settings.db_path.with_name(  # type: ignore[union-attr]
-            settings.db_path.name + suffix  # type: ignore[union-attr]
-        ).unlink(missing_ok=True)
-
-    print(f"Restored {key}")
-    return 0
+        db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
 
 
 def cmd_rebuild(args: argparse.Namespace) -> int:
@@ -202,7 +220,7 @@ def cmd_config(_args: argparse.Namespace) -> int:
     settings = get_settings()
     print(f"data dir      : {settings.data_dir}")
     print(f"config dir    : {settings.config_dir}")
-    print(f"database      : {settings.db_path}")
+    print(f"database      : {settings.database_label}")
     print(f"files         : {settings.storage_backend} -> {get_storage().location}")
     print(f"external calls: {'BLOCKED' if settings.no_external else 'allowed'}")
     print(f"secret key    : {'set' if settings.secret_key else 'MISSING'}")
@@ -246,9 +264,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     from souschef.logconfig import configure
+    from souschef.snapshots import SnapshotError
 
     configure(args.log_level, force=True)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except SnapshotError as exc:
+        print(exc, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

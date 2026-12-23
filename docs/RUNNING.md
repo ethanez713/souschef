@@ -13,10 +13,47 @@ need. The server stays bound to loopback. `souschef serve` refuses any other
 `--host`: other devices reach it through `tailscale serve`, which proxies to
 loopback and presents the tailnet name.
 
-A request is answered only when its Host is loopback or a `*.ts.net` name, so a
-public DNS name pointed at the machine is refused. A state-changing request
+A request is answered only when its Host is loopback, a `*.ts.net` name or listed in
+`SOUSCHEF_ALLOWED_HOSTS`, so any other public DNS name pointed at the machine is refused. A state-changing request
 whose `Origin` names a different host is refused too. Tailscale's `X-Forwarded-*`
 headers are allowed; the proxy sets Host to the `ts.net` name.
+
+## Hosted on Vercel
+
+SousChef can run on Vercel's free plan with a free Postgres database, so nothing at home has
+to stay on. Vercel's own login guards every address; signing in to Vercel once in a browser is
+what lets that browser in.
+
+You need a Vercel access token and a Postgres connection string. [Neon](https://neon.com) in
+AWS US East 1 is the recommended database: it is next to the app's region (`vercel.json`) and
+its free projects are not paused when idle. Supabase works too, using its session pooler
+string, with two cautions: a free project pauses after a quiet week, and its Data API must be
+switched off, because it would publish these tables to anyone with the project's public key.
+
+```bash
+python scripts/deploy_vercel.py --with-local-kitchen   # first time: brings this kitchen along
+python scripts/deploy_vercel.py                        # every later release
+```
+
+The script asks for both values once and keeps them in `.secrets/`. It deploys the last
+commit, not the working directory. After the first deploy the hosted kitchen and the local one
+are separate copies, so use one.
+
+Every command below works on the hosted database when `SOUSCHEF_DATABASE_URL` is set for it:
+
+```bash
+SOUSCHEF_DATABASE_URL="$(cat .secrets/database_url)" souschef backup
+```
+
+That writes an ordinary snapshot to this machine, which `souschef restore` can load into
+either place. Free databases keep little or no history, so this is the backup.
+
+| Setting | What |
+|---|---|
+| `SOUSCHEF_DATABASE_URL` | Postgres to use instead of the local file; read only from the environment |
+| `SOUSCHEF_ALLOWED_HOSTS` | Public hostnames to answer |
+| `SOUSCHEF_TIMEZONE` | The kitchen's timezone, for a server that runs in UTC |
+| `SOUSCHEF_SECRET_KEY` | Encrypts the NYT cookie; a hosted server does not generate one |
 
 ## Accounts
 

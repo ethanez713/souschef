@@ -111,12 +111,12 @@ a fallback.
 
 ## Choices worth knowing
 
-**No server.** It runs where your kitchen is. Renting a VM for a household meal
-planner means a hostname, certificates, a firewall, and a box to patch — all so
-that data which never leaves the house can leave the house.
+**At home first, hosted if you want.** It runs on a laptop and reaches your phone over
+Tailscale. It can also run on Vercel's free plan with a free Postgres, behind Vercel's own
+login: see [Running SousChef](docs/RUNNING.md#hosted-on-vercel).
 
-**SQLite, not Postgres.** A handful of people, no write concurrency to solve,
-backups are one file, and tests run the identical engine.
+**SQLite at home, Postgres when hosted.** One file is the whole backup story, and snapshots
+stay SQLite files on both, so a kitchen can move either way. Tests run on both engines.
 
 **No LLM in the core loop.** Ingredient parsing is a CPU-only CRF model and
 matching is deterministic. A matcher you can debug beats a model that's

@@ -24,7 +24,7 @@ SousChef can run on Vercel's free plan with a free Postgres database, so nothing
 to stay on. Vercel's own login guards every address; signing in to Vercel once in a browser is
 what lets that browser in.
 
-You need a Vercel access token and a Postgres connection string. [Neon](https://neon.com) in
+You need a Vercel account and a Postgres connection string. [Neon](https://neon.com) in
 AWS US East 1 is the recommended database: it is next to the app's region (`vercel.json`) and
 its free projects are not paused when idle. Supabase works too, using its session pooler
 string, with two cautions: a free project pauses after a quiet week, and its Data API must be
@@ -35,7 +35,8 @@ python scripts/deploy_vercel.py --with-local-kitchen   # first time: brings this
 python scripts/deploy_vercel.py                        # every later release
 ```
 
-The script asks for both values once and keeps them in `.secrets/`. It deploys the last
+The first run opens a Vercel sign-in and asks for the connection string; both are kept in
+`.secrets/`. It deploys the last
 commit, not the working directory. After the first deploy the hosted kitchen and the local one
 are separate copies, so use one.
 

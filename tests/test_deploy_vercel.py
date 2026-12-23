@@ -67,6 +67,7 @@ def test_nothing_is_uploaded_when_the_login_does_not_cover_production(
 ) -> None:
     monkeypatch.setattr(deploy.subprocess, "run", lambda *a, **k: pytest.fail("uploaded"))
     monkeypatch.setattr(deploy, "prepare_database", lambda *a, **k: pytest.fail("migrated"))
+    monkeypatch.setattr(deploy, "vercel_token", lambda: "token")
     monkeypatch.setattr(deploy, "_secret", lambda *a, **k: "secret")
     monkeypatch.setattr(deploy, "SECRETS_DIR", REPO_ROOT)
     project = {"id": "prj_1", "accountId": "team_1", "ssoProtection": applied}

@@ -6,14 +6,16 @@ SousChef has no sign-in, so Vercel's login is the only thing between the kitchen
 public. It is required before the first upload, and after each one the site is requested
 anonymously: if the app answers, the project is paused.
 
-Asks for the Vercel token and the Postgres connection string once and keeps them in
-``.secrets/``. The database is backed up to this machine and migrated before the upload.
+The first run signs in to Vercel in a browser and asks for the Postgres connection string;
+both are kept in ``.secrets/``. The database is backed up to this machine and migrated before
+the upload.
 """
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import os
 import secrets
 import subprocess
@@ -61,7 +63,7 @@ def main() -> int:
 def deploy(*, with_local_kitchen: bool) -> None:
     if not SECRETS_DIR.is_dir():
         raise DeployError(f"{SECRETS_DIR} does not exist; link it to the secrets vault first")
-    token = _secret("vercel_token", "Vercel token")
+    token = vercel_token()
     database_url = _secret("database_url", "Postgres connection string")
     encryption_key = _secret("secret_key", generate=lambda: secrets.token_hex(32))
 
@@ -103,6 +105,22 @@ def _secret(name: str, prompt: str = "", *, generate: Any = None) -> str:
     path.touch(mode=0o600)
     path.write_text(value + "\n", encoding="utf-8")
     return value
+
+
+def _vercel_cli(*arguments: str) -> list[str]:
+    config = str(SECRETS_DIR / "vercel-cli")
+    return [
+        "npm", "exec", "--yes", f"--package={VERCEL_CLI}", "--", "vercel", "-Q", config, *arguments
+    ]
+
+
+def vercel_token() -> str:
+    """The CLI's own login. It lasts hours, and any command renews it."""
+    login = SECRETS_DIR / "vercel-cli" / "auth.json"
+    if not login.is_file():
+        subprocess.run(_vercel_cli("login"), check=True)
+    subprocess.run(_vercel_cli("whoami"), check=True, stdout=subprocess.DEVNULL)
+    return json.loads(login.read_text(encoding="utf-8"))["token"]
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:
@@ -208,7 +226,7 @@ def upload(token: str, project: dict[str, Any]) -> None:
         )
         subprocess.run(["tar", "-x", "-C", export], input=archive.stdout, check=True)
         subprocess.run(
-            ["npx", "--yes", VERCEL_CLI, "deploy", "--prod", "--yes"],
+            _vercel_cli("deploy", "--prod", "--yes"),
             cwd=export,
             check=True,
             env={k: v for k, v in os.environ.items() if not k.startswith("SOUSCHEF_")}

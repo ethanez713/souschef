@@ -71,6 +71,15 @@ main { padding: var(--sp-5) var(--sp-5) var(--sp-7); max-width: 720px; margin: 0
   main { padding-top: var(--sp-7); }
 }
 
+/* A phone on its side in a stand: the fixed bars would leave room for two ingredients. */
+@media (max-height: 480px) {
+  body:has([data-cook]) { padding-bottom: var(--sp-2); }
+  body:has([data-cook]) :is(.topbar, .sticky-bar) { position: static; }
+}
+@media (max-height: 480px) and (max-width: 899px) {
+  body:has([data-cook]) .tabbar { position: static; }
+}
+
 /* ---------- type & structure ---------- */
 
 h1 { font-size: var(--fs-title-1); line-height: var(--lh-title-1); letter-spacing: var(--tr-title-1); margin: 0 0 var(--sp-1); }
@@ -448,6 +457,7 @@ a:focus-visible {
   .tabbar a.nav-extra { display: flex; }
   .settings-gear { display: none; }
   main { max-width: var(--content-max); }
+  main[data-cook] { max-width: 720px; }
 
   .recipe-body {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -469,8 +479,7 @@ a:focus-visible {
   .skip, .topbar, .tabbar, .no-print, .actions, .shop-plain, dialog.sheet, .sticky-bar { display: none !important; }
   body { padding: 0 !important; background: white; color: black; }
   main { max-width: none; padding: 0; }
-  .put-away { margin-top: var(--sp-5); }
-.group-head { margin: 8px 0 2px; }
+  .group-head { margin: 8px 0 2px; }
   .shop-row { break-inside: avoid; }
   .shop-item .tick { width: 16px; height: 16px; min-height: 0; }
   .shop-item .tick::before { width: 12px; height: 12px; }
@@ -574,6 +583,7 @@ button.plan-handle:focus-visible { box-shadow: var(--ring-focus); }
   line-height: var(--lh-body-sm); white-space: nowrap;
 }
 
+.put-away { margin-top: var(--sp-5); }
 .group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
 .group-side { display: inline-flex; align-items: center; gap: var(--sp-3); margin-left: auto; }
 .group-head .count { font-variant-numeric: tabular-nums; }

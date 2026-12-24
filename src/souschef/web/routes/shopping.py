@@ -1003,18 +1003,14 @@ def unskip_shopping_item(
 
 def _unnamed_recipe_lines(db: Session, user_id: int, raw_text: str) -> list[RecipeIngredient]:
     """Every still-unnamed line of this kitchen whose text matches the row."""
-    return list(
-        db.scalars(
-            select(RecipeIngredient)
-            .join(Recipe)
-            .where(
-                Recipe.user_id == user_id,
-                RecipeIngredient.ingredient_id.is_(None),
-                func.lower(RecipeIngredient.raw_text) == raw_text.casefold(),
-            )
-            .order_by(Recipe.id, RecipeIngredient.position)
-        )
+    unnamed = db.scalars(
+        select(RecipeIngredient)
+        .join(Recipe)
+        .where(Recipe.user_id == user_id, RecipeIngredient.ingredient_id.is_(None))
+        .order_by(Recipe.id, RecipeIngredient.position)
     )
+    # Not SQL's lower(): SQLite's leaves every letter outside ASCII as it is.
+    return [line for line in unnamed if line.raw_text.casefold() == raw_text.casefold()]
 
 
 @router.post("/shopping/item/{item_id}/name")

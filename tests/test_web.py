@@ -3930,3 +3930,25 @@ def test_archive_hides_the_recipe_and_undo_restores_it(
     assert seeded_session.get(Recipe, recipe.id).is_archived is False
     assert recipe.title in signed_in.get("/recipes").text
     assert any(item.recipe.id == recipe.id for item in suggest(seeded_session, web_user.id))
+
+
+def test_a_line_with_accented_capitals_can_be_named_from_the_list(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(title="Pancakes", ingredients=["1 cup BLÅBÄR ZZQ"], servings=2),
+        source=RecipeSource.MANUAL,
+    )
+    seeded_session.commit()
+    signed_in.post(
+        "/plan/add", data={"recipe_id": recipe.id, "plan_date": date.today().isoformat()}
+    )
+    row = seeded_session.scalars(
+        select(ShoppingListItem).where(ShoppingListItem.ingredient_id.is_(None))
+    ).one()
+    named = signed_in.post(f"/shopping/item/{row.id}/name", data={"name": "butter"})
+    assert named.status_code == 303
+    seeded_session.refresh(recipe.ingredients[0])
+    assert recipe.ingredients[0].ingredient.name == "butter"

@@ -1,7 +1,8 @@
 """Load the canonical ingredient catalog into the database.
 
 Idempotent: re-running updates the physical facts on existing rows and adds any
-new aliases without duplicating or clobbering aliases the user has learned.
+new aliases. What the user owns is left alone: aliases they taught, their Always
+have list, a package size they typed, and the unit their ledger is written in.
 """
 
 from __future__ import annotations
@@ -15,8 +16,14 @@ from sqlalchemy.orm import Session
 
 from souschef.config import REPO_ROOT
 from souschef.core.matching import normalize
-from souschef.models import CanonicalIngredient, IngredientAlias, IngredientCategory, TrackingMode
-from souschef.models.ingredient import AliasSource
+from souschef.models import (
+    CanonicalIngredient,
+    IngredientAlias,
+    IngredientCategory,
+    PantryItem,
+    TrackingMode,
+)
+from souschef.models.ingredient import PACKAGE_SOURCE_USER, AliasSource
 
 SEED_PATH = REPO_ROOT / "data" / "seeds" / "ingredients.json"
 
@@ -40,12 +47,16 @@ def seed_ingredients(session: Session, path: Path | None = None) -> tuple[int, i
         for ing in session.scalars(select(CanonicalIngredient))
     }
 
+    counted = set(session.scalars(select(PantryItem.ingredient_id).distinct()))
+
     for rec in records:
         key = normalize(rec["name"])
         ing = existing.get(key)
 
         if ing is None:
-            ing = CanonicalIngredient(name=rec["name"])
+            ing = CanonicalIngredient(
+                name=rec["name"], is_staple=bool(rec.get("is_staple", False))
+            )
             session.add(ing)
             existing[key] = ing
             created += 1
@@ -55,16 +66,17 @@ def seed_ingredients(session: Session, path: Path | None = None) -> tuple[int, i
         ing.category = IngredientCategory(rec.get("category", "other"))
         ing.aisle = rec.get("aisle")
         ing.tracking_mode = TrackingMode(rec.get("tracking_mode", "bulk"))
-        ing.base_unit = rec.get("base_unit", "g")
+        if ing.id not in counted:
+            ing.base_unit = rec.get("base_unit", "g")
         ing.density_g_per_ml = rec.get("density_g_per_ml")
         ing.grams_per_count = rec.get("grams_per_count")
-        ing.package_qty = rec.get("package_qty")
-        ing.package_unit = rec.get("package_unit")
-        ing.package_noun = rec.get("package_noun")
-        ing.package_source = rec.get("package_source")
+        if ing.package_source != PACKAGE_SOURCE_USER:
+            ing.package_qty = rec.get("package_qty")
+            ing.package_unit = rec.get("package_unit")
+            ing.package_noun = rec.get("package_noun")
+            ing.package_source = rec.get("package_source")
         ing.count_noun = rec.get("count_noun")
         ing.shelf_life_days = rec.get("shelf_life_days")
-        ing.is_staple = bool(rec.get("is_staple", False))
 
     session.flush()  # assign ids for the alias rows
 

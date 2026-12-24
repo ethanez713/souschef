@@ -9,6 +9,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from souschef.models.base import Base, TimestampMixin
 
+# ``package_source`` of a size the user typed. Reloading the catalog never overwrites one.
+PACKAGE_SOURCE_USER = "user"
+
 
 class TrackingMode(enum.StrEnum):
     """How an ingredient's level is represented.

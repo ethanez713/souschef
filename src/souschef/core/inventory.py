@@ -40,6 +40,7 @@ from souschef.models import (
     StorageLocation,
     TrackingMode,
 )
+from souschef.models.ingredient import PACKAGE_SOURCE_USER
 
 # A purchase we inferred — a ticked shopping line, or cooking more than the
 # ledger held — is a weak claim, so it stays under 0.5.
@@ -77,6 +78,7 @@ def save_package_size(
             base_unit=base_unit_for(stored),
             package_qty=float(package_qty),
             package_unit=stored,
+            package_source=PACKAGE_SOURCE_USER,
         )
         session.add(created)
         session.flush()
@@ -84,6 +86,7 @@ def save_package_size(
     to_base(float(package_qty), stored, physical_of(ingredient))
     ingredient.package_qty = float(package_qty)
     ingredient.package_unit = stored
+    ingredient.package_source = PACKAGE_SOURCE_USER
     session.flush()
     return ingredient
 

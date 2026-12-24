@@ -36,6 +36,8 @@ PROJECT = "souschef"
 VERCEL_CLI = "vercel@69.8.0"
 SECRETS_DIR = REPO_ROOT / ".secrets"
 LOGIN_FOR_EVERY_URL = {"deploymentType": "all"}
+PUBLISH_ATTEMPTS = 30
+PUBLISH_WAIT_SECONDS = 1
 
 
 class DeployError(RuntimeError):
@@ -247,12 +249,25 @@ def is_vercel_login(response: httpx.Response) -> bool:
     return response.status_code == 401
 
 
+def is_not_published_yet(response: httpx.Response) -> bool:
+    """Vercel's own 404, which a new address gives for a moment after the upload."""
+    return (
+        response.status_code == 404
+        and response.headers.get("x-vercel-error") == "DEPLOYMENT_NOT_FOUND"
+        and "x-request-id" not in response.headers
+    )
+
+
 def refuse_strangers(
     api: httpx.Client, project_id: str, host: str, *, visitor: httpx.Client | None = None
 ) -> None:
     visitor = visitor or httpx.Client(timeout=30)
     for path in ("/", "/healthz", "/pantry", "/static/app.css"):
-        response = visitor.get(f"https://{host}{path}", follow_redirects=False)
+        for _attempt in range(PUBLISH_ATTEMPTS):
+            response = visitor.get(f"https://{host}{path}", follow_redirects=False)
+            if not is_not_published_yet(response):
+                break
+            time.sleep(PUBLISH_WAIT_SECONDS)
         if not is_vercel_login(response):
             _json(api.post(f"/v1/projects/{project_id}/pause"))
             raise DeployError(

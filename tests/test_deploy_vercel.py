@@ -61,6 +61,47 @@ def test_a_site_behind_the_login_stays_up(deploy, answer) -> None:  # noqa: ANN0
     )
 
 
+NOT_PUBLISHED = httpx.Response(404, headers={"x-vercel-error": "DEPLOYMENT_NOT_FOUND"})
+
+
+def test_a_new_address_is_given_time_to_appear(deploy, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
+    answers = iter([NOT_PUBLISHED, NOT_PUBLISHED])
+
+    def vercel(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"unexpected {request.url.path}")
+
+    visitor = _client(lambda _r: next(answers, LOGIN))
+    deploy.refuse_strangers(_client(vercel), "prj_1", "kitchen.vercel.app", visitor=visitor)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        NOT_PUBLISHED,
+        httpx.Response(404),
+        httpx.Response(
+            404, headers={"x-vercel-error": "DEPLOYMENT_NOT_FOUND", "x-request-id": "ab12"}
+        ),
+    ],
+)
+def test_an_address_that_never_shows_the_login_is_paused(
+    deploy, monkeypatch, answer  # noqa: ANN001
+) -> None:
+    monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
+    calls: list[str] = []
+
+    def vercel(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200)
+
+    with pytest.raises(deploy.DeployError, match="paused"):
+        deploy.refuse_strangers(
+            _client(vercel), "prj_1", "kitchen.vercel.app", visitor=_client(lambda _r: answer)
+        )
+    assert calls == ["/v1/projects/prj_1/pause"]
+
+
 @pytest.mark.parametrize("applied", [None, {"deploymentType": "preview"}])
 def test_nothing_is_uploaded_when_the_login_does_not_cover_production(
     deploy, monkeypatch, applied  # noqa: ANN001

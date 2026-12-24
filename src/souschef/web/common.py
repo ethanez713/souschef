@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from sqlalchemy.orm import Session
+from starlette.datastructures import FormData
 
 from souschef import logconfig
 from souschef.config import local_today
@@ -356,6 +357,28 @@ def _safe_next(value: str | None) -> str:
     if "://" in path:
         return "/"
     return value
+
+
+async def posted_form(request: Request) -> FormData:
+    """The whole form, for a route whose field names carry ids.
+
+    Read here so the route itself can stay a plain function: an ``async`` one would run
+    its database work on the event loop and hold up every other request.
+    """
+    return await request.form()
+
+
+def form_text(form: FormData, name: str) -> str:
+    value = form.get(name)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def whole_number(text: str) -> int | None:
+    """Digits only, and few enough to fit the database's integer columns."""
+    text = text.strip()
+    if not text.isascii() or not text.isdecimal() or len(text) > 9:
+        return None
+    return int(text)
 
 
 def _is_htmx(request: Request) -> bool:

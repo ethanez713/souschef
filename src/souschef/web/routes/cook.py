@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import FormData
 
 from souschef.config import local_today
 from souschef.core.cooking import record_cook, undo_cook
 from souschef.core.inventory import known_ingredient_ids, pantry_view, physical_of
 from souschef.core.recipes import recipe_requirements
-from souschef.core.units import entry_unit, format_entry_amount, resolve_entry_unit, to_base
+from souschef.core.units import (
+    entry_unit,
+    format_entry_amount,
+    parse_amount,
+    resolve_entry_unit,
+    to_base,
+)
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient, Cook, MealPlanEntry, Recipe, User
 from souschef.web import auth
@@ -25,6 +33,9 @@ from souschef.web.common import (
     _render,
     _safe_next,
     _sync_shopping,
+    form_text,
+    posted_form,
+    whole_number,
 )
 
 router = APIRouter()
@@ -148,100 +159,144 @@ def cook_preview(
     return _cook_page(request, db, user, recipe, plan_entry=plan_entry, servings=servings)
 
 
+class CookFormError(ValueError):
+    """A field on the cook form the page can show a message for."""
+
+
+@dataclass(frozen=True)
+class _PostedAmounts:
+    """Per-ingredient amounts from the cook form, in base units, with why each differs."""
+
+    used: dict[int, float]
+    notes: dict[int, str]
+
+
+def _fields_by_ingredient(form: FormData, prefix: str) -> dict[int, str]:
+    found: dict[int, str] = {}
+    for key in form:
+        ingredient_id = whole_number(key.removeprefix(prefix)) if key.startswith(prefix) else None
+        text = form_text(form, key)
+        if ingredient_id is not None and text:
+            found[ingredient_id] = text
+    return found
+
+
+def _posted_amounts(db: Session, form: FormData, system: str) -> _PostedAmounts | None:
+    """What the cook says they used, or None when the form listed no amounts.
+
+    A cleared box debits nothing. The box shows one entry unit. ``proposed_*`` stays in
+    base units, so an edit is a posted number that is not that same unit's rounded amount.
+    """
+    if not any(key.startswith("qty_") for key in form):
+        return None
+    posted = _fields_by_ingredient(form, "qty_")
+    proposed = _fields_by_ingredient(form, "proposed_")
+    units = _fields_by_ingredient(form, "unit_")
+    used: dict[int, float] = {}
+    notes: dict[int, str] = {}
+    for ingredient_id, text in posted.items():
+        ingredient = db.get(CanonicalIngredient, ingredient_id)
+        if ingredient is None:
+            continue
+        try:
+            amount = parse_amount(text)
+            if amount < 0:
+                raise CookFormError("Amount has to be zero or more.")
+            unit = resolve_entry_unit(ingredient, system, units.get(ingredient_id))
+            base = to_base(amount, unit, physical_of(ingredient))
+            suggested = (
+                parse_amount(proposed[ingredient_id]) if ingredient_id in proposed else None
+            )
+        except ValueError as exc:
+            raise CookFormError(f"{ingredient.name}: {exc}") from exc
+        used[ingredient_id] = base
+        if suggested is None:
+            continue
+        typed = f"{amount:.6f}".rstrip("0").rstrip(".") or "0"
+        if typed != format_entry_amount(suggested, ingredient, system) or unit != entry_unit(
+            ingredient, system, suggested
+        ):
+            notes[ingredient_id] = f"cook adjust: proposed {suggested:g}, used {base:g}"
+    return _PostedAmounts(used, notes)
+
+
+def _live_cook_of(db: Session, entry: MealPlanEntry) -> Cook | None:
+    return db.scalar(
+        select(Cook)
+        .where(Cook.plan_entry_id == entry.id, Cook.undone_at.is_(None))
+        .order_by(Cook.id.desc())
+    )
+
+
+def _after_cook(recipe: Recipe, cook: Cook | None, back: str) -> RedirectResponse:
+    """Plan and Home log a past meal in one tap and stay put, with a toast to undo it."""
+    if not back:
+        return RedirectResponse(f"/recipes/{recipe.id}?cooked=1", status_code=303)
+    target = _safe_next(back)
+    if cook is not None:
+        target += f"{'&' if '?' in target else '?'}cooked_cook={cook.id}"
+    return RedirectResponse(target, status_code=303)
+
+
 @router.post("/recipes/{recipe_id}/cooked")
-async def mark_cooked(
+def mark_cooked(
     request: Request,
     recipe_id: int,
+    form: FormData = Depends(posted_form),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
-    form = await request.form()
-    servings = min(int(form.get("servings") or 0), MAX_SERVINGS)  # type: ignore[arg-type]
-    entry_id = int(form.get("entry_id") or 0)  # type: ignore[arg-type]
-    raw_date = str(form.get("cooked_on") or "")
-    cooked_on = _parse_cook_date(raw_date)
+    back = form_text(form, "next")
     plan_entry = None
-    if entry_id:
-        plan_entry = _owned(db, MealPlanEntry, entry_id, user, "plan entry")
+    if entry_text := form_text(form, "entry_id"):
+        plan_entry = _owned(db, MealPlanEntry, whole_number(entry_text) or 0, user, "plan entry")
         if plan_entry.recipe_id != recipe.id:
             raise HTTPException(status_code=404, detail="No such plan entry")
-    if raw_date.strip() and cooked_on is None:
-        return _cook_page(
-            request,
-            db,
-            user,
-            recipe,
-            plan_entry=plan_entry,
-            servings=servings,
-            error="Pick a day from today back to a week ago.",
-            status_code=400,
-        )
-    if cooked_on is None:
+        if plan_entry.cooked_at is not None:
+            # A second tap or a resent form. The meal is already off the pantry.
+            return _after_cook(recipe, _live_cook_of(db, plan_entry), back)
+
+    servings = 0
+    try:
+        if servings_text := form_text(form, "servings"):
+            posted_servings = whole_number(servings_text)
+            if posted_servings is None:
+                raise CookFormError(f"Servings is a whole number from 1 to {MAX_SERVINGS}.")
+            servings = min(posted_servings, MAX_SERVINGS)
         cooked_on = local_today()
+        if date_text := form_text(form, "cooked_on"):
+            chosen = _parse_cook_date(date_text)
+            if chosen is None:
+                raise CookFormError("Pick a day from today back to a week ago.")
+            cooked_on = chosen
+        amounts = _posted_amounts(db, form, user.unit_system or "us")
+    except CookFormError as exc:
+        return _cook_page(
+            request, db, user, recipe,
+            plan_entry=plan_entry, servings=servings, error=str(exc), status_code=400,
+        )
+    if amounts is None:
+        requirements = recipe_requirements(db, recipe, servings=servings or None)
+        amounts = _PostedAmounts(requirements.as_map(), {})
 
-    proposed: dict[int, float] = {}
-    posted: dict[int, float] = {}
-    posted_units: dict[int, str] = {}
-    for key, raw in form.items():
-        value = str(raw).strip()
-        if not value:
-            continue
-        if key.startswith("proposed_"):
-            proposed[int(key.removeprefix("proposed_"))] = float(value)
-        elif key.startswith("qty_"):
-            posted[int(key.removeprefix("qty_"))] = float(value)
-        elif key.startswith("unit_"):
-            posted_units[int(key.removeprefix("unit_"))] = value
-
-    system = user.unit_system or "us"
-    if not posted:
-        used = recipe_requirements(db, recipe, servings=servings or None).as_map()
-        notes: dict[int, str] = {}
-    else:
-        # The box shows one entry unit. proposed_* stays in base units, so an
-        # edit is a posted number that is not that same unit's rounded amount.
-        used = {}
-        notes = {}
-        for ingredient_id, amount in posted.items():
-            ingredient = db.get(CanonicalIngredient, ingredient_id)
-            if ingredient is None:
-                continue
-            parse_unit = resolve_entry_unit(
-                ingredient, system, posted_units.get(ingredient_id)
-            )
-            base = to_base(amount, parse_unit, physical_of(ingredient))
-            used[ingredient_id] = base
-            if ingredient_id not in proposed:
-                continue
-            posted_text = f"{amount:.6f}".rstrip("0").rstrip(".") or "0"
-            shown = format_entry_amount(proposed[ingredient_id], ingredient, system)
-            shown_unit = entry_unit(ingredient, system, proposed[ingredient_id])
-            if posted_text != shown or parse_unit != shown_unit:
-                notes[ingredient_id] = (
-                    f"cook adjust: proposed {proposed[ingredient_id]:g}, used {base:g}"
-                )
-    when = _cook_when(cooked_on)
     # Without an entry_id the day on the form decides which plan entry closes,
     # so logging Thursday from the recipe page still attaches to Thursday.
-    if plan_entry is not None:
-        attached = plan_entry if plan_entry.cooked_at is None else None
-    else:
-        attached = _open_plan_entry(db, user.id, recipe.id, cooked_on)
     cook = record_cook(
-        db, user.id, recipe, used, when=when, servings=servings, plan_entry=attached, notes=notes
+        db,
+        user.id,
+        recipe,
+        amounts.used,
+        when=_cook_when(cooked_on),
+        servings=servings,
+        plan_entry=plan_entry or _open_plan_entry(db, user.id, recipe.id, cooked_on),
+        notes=amounts.notes,
     )
     if servings:
         recipe.last_servings = servings
     db.flush()
     _sync_shopping(db, user.id)
-    # Plan and Home log a past meal in one tap and stay put, with a toast to undo it.
-    back = str(form.get("next") or "").strip()
-    if back:
-        target = _safe_next(back)
-        joiner = "&" if "?" in target else "?"
-        return RedirectResponse(f"{target}{joiner}cooked_cook={cook.id}", status_code=303)
-    return RedirectResponse(f"/recipes/{recipe.id}?cooked=1", status_code=303)
+    return _after_cook(recipe, cook, back)
 
 
 @router.post("/recipes/{recipe_id}/cooks/{cook_id}/undo")

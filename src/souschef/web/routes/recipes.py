@@ -49,6 +49,7 @@ from souschef.web.common import (
     _owned,
     _render,
     _sync_shopping,
+    whole_number,
 )
 
 router = APIRouter()
@@ -98,13 +99,6 @@ def _steps_text(instructions: str | None) -> str:
     return "\n".join(steps)
 
 
-def _whole_number(value: str) -> int | None:
-    text = value.strip()
-    if not text.isascii() or not text.isdecimal():
-        return None
-    return int(text)
-
-
 class _PostedRecipe:
     def __init__(
         self,
@@ -137,13 +131,13 @@ def _parse_recipe_form(
     if len(clean_title) > _MAX_TITLE:
         return None, "Title is too long."
 
-    count = _whole_number(servings)
+    count = whole_number(servings)
     if count is None or not 1 <= count <= MAX_SERVINGS:
         return None, f"Servings is a whole number from 1 to {MAX_SERVINGS}."
 
     total_minutes = None
     if minutes.strip():
-        total_minutes = _whole_number(minutes)
+        total_minutes = whole_number(minutes)
         if total_minutes is None or not 1 <= total_minutes <= MAX_MINUTES:
             return None, "Minutes is a whole number, or leave it blank."
 
@@ -620,7 +614,7 @@ def remember_servings(
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
-    count = _whole_number(servings)
+    count = whole_number(servings)
     if count is not None and 1 <= count <= MAX_SERVINGS:
         recipe.last_servings = count
     return RedirectResponse(f"/recipes/{recipe.id}", status_code=303)

@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.attributes import flag_modified
+from starlette.datastructures import FormData
 
 from souschef.db import get_db
 from souschef.models import MealPlanEntry, MealSlot, Recipe, User
@@ -28,6 +29,9 @@ from souschef.web.common import (
     _render,
     _safe_next,
     _sync_shopping,
+    form_text,
+    posted_form,
+    whole_number,
 )
 
 router = APIRouter()
@@ -106,10 +110,8 @@ def _parse_day(value: str) -> date | None:
 
 
 def _parse_servings(value: str) -> int | None:
-    if not value.isdigit():
-        return None
-    servings = int(value)
-    if not 1 <= servings <= MAX_SERVINGS:
+    servings = whole_number(value)
+    if servings is None or not 1 <= servings <= MAX_SERVINGS:
         return None
     return servings
 
@@ -328,21 +330,17 @@ def _conflicts(db: Session, entry: MealPlanEntry, day: date) -> bool:
 
 
 @router.post("/plan/add")
-async def add_to_plan(
-    request: Request,
+def add_to_plan(
+    form: FormData = Depends(posted_form),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    form = await request.form()
-    recipe_id = int(form.get("recipe_id") or 0)  # type: ignore[arg-type]
+    recipe_id = whole_number(form_text(form, "recipe_id")) or 0
     # Validate the recipe is theirs before planning it: without this, posting an
     # arbitrary id would put another user's recipe on your calendar, and the
     # plan page would then render its title.
     recipe = _owned(db, Recipe, recipe_id, user, "recipe")
-    servings = min(
-        int(form.get("servings") or 0),  # type: ignore[arg-type]
-        MAX_SERVINGS,
-    ) or _default_servings(recipe)
+    servings = _parse_servings(form_text(form, "servings")) or _default_servings(recipe)
     skipped = False
     added_entry: MealPlanEntry | None = None
     added_days: list[date] = []
@@ -350,7 +348,9 @@ async def add_to_plan(
         value = str(raw).strip()
         if not value:
             continue
-        day = date.fromisoformat(value)
+        day = _parse_day(value)
+        if day is None:
+            raise HTTPException(status_code=400, detail="Pick a day for this meal.")
         entry = _plan_recipe(db, user.id, recipe_id, day, servings)
         if entry is None:
             skipped = True
@@ -359,7 +359,7 @@ async def add_to_plan(
             if added_entry is None:
                 added_entry = entry
     # The recipe page asks to come back with a toast. Everywhere else stays on the plan.
-    nxt = _safe_next(str(form.get("next") or ""))
+    nxt = _safe_next(form_text(form, "next"))
     path = nxt.split("?", 1)[0].split("#", 1)[0].rstrip("/")
     back = path == f"/recipes/{recipe.id}"
     if added_entry is not None:

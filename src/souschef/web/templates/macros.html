@@ -84,6 +84,16 @@
 </form>
 {% endmacro %}
 
+{% macro shelf_form(v, query='') %}
+<form method="post" action="/pantry/{{ v.ingredient.id }}/location" class="shelf-choice" role="group" aria-label="Keep {{ v.ingredient.name }} in"
+      hx-post="/pantry/{{ v.ingredient.id }}/location" hx-target="#pantry-list" hx-swap="innerHTML">
+  <input type="hidden" name="q" value="{{ query }}">
+  {% for shelf in shelves %}
+  <button type="submit" name="location" value="{{ shelf }}" aria-pressed="{{ 'true' if v.item.location == shelf else 'false' }}">{{ shelf|capitalize }}</button>
+  {% endfor %}
+</form>
+{% endmacro %}
+
 {# A tracked pantry item. The confidence bubble marks a level that is uncertain
    (certainty under 0.6) or stock that is probably gone; the words are not shown.
    The name opens the item sheet; the amount box is unchanged. #}
@@ -120,6 +130,7 @@
     <input type="hidden" name="q" value="{{ query }}">
     <button class="block danger" type="submit">Threw out</button>
   </form>
+  {{ shelf_form(v, query) }}
   <form method="post" action="/pantry/{{ v.ingredient.id }}/floor"
         hx-post="/pantry/{{ v.ingredient.id }}/floor" hx-target="#pantry-list" hx-swap="innerHTML">
     <input type="hidden" name="q" value="{{ query }}">

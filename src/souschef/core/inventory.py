@@ -159,14 +159,15 @@ def get_or_create_item(
             quantity=0.0,
             low=0.0,
             high=0.0,
-            location=location or _default_location(ingredient),
+            location=location or default_location(ingredient),
         )
         session.add(item)
         session.flush()
     return item
 
 
-def _default_location(ingredient: CanonicalIngredient) -> StorageLocation:
+def default_location(ingredient: CanonicalIngredient) -> StorageLocation:
+    """Where a food is kept until someone says otherwise, and what its shelf life assumes."""
     # Onions, garlic, shallots, potatoes and sweet potatoes keep on a shelf.
     # Only a new row reads this; an existing location is left where it is.
     name = ingredient.name.strip().lower()

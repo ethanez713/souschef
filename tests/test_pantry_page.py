@@ -1095,3 +1095,38 @@ def test_the_item_sheet_explains_its_mark_and_only_removes_a_minimum_that_is_set
 
     signed_in.post(f"/pantry/{chicken.id}/floor", data={"quantity": "1", "unit": "lb"})
     assert "Remove the minimum" in signed_in.get("/pantry").text
+
+
+def test_food_moved_to_the_freezer_stops_ageing_until_it_comes_out(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken thigh")
+    record_event(
+        seeded_session, web_user.id, chicken, reason=EventReason.PURCHASE, delta=900,
+        occurred_at=datetime.now(UTC) - timedelta(days=30),
+    )
+    seeded_session.commit()
+    assert "it may have gone off" in signed_in.get("/pantry").text
+
+    moved = signed_in.post(f"/pantry/{chicken.id}/location", data={"location": "freezer"})
+    page = signed_in.get(moved.headers["location"]).text
+    assert "Chicken thigh is in the freezer" in page
+    assert "it may have gone off" not in page
+    assert page.index("Freezer") < page.index(f"/pantry/{chicken.id}/check")
+
+    signed_in.post(f"/pantry/{chicken.id}/location", data={"location": "fridge"})
+    assert "it may have gone off" not in signed_in.get("/pantry").text
+    refused = signed_in.post(f"/pantry/{chicken.id}/location", data={"location": "garage"})
+    assert refused.status_code == 422
+
+
+def test_portions_are_counted_one_by_one(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    signed_in.post(
+        "/pantry/add", data={"name": "frozen chili", "quantity": "2", "unit": "portions"}
+    )
+    view = next(
+        v for v in pantry_view(seeded_session, web_user.id) if v.ingredient.name == "frozen chili"
+    )
+    assert view.quantity == 2

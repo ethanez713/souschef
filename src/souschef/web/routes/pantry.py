@@ -39,6 +39,7 @@ from souschef.core.units import (
 )
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient, EventReason, InventoryEvent, PantryItem, User
+from souschef.models.inventory import StorageLocation
 from souschef.web import auth
 from souschef.web.common import is_htmx, on_hand, sync_shopping
 from souschef.web.forms import add_form_units, adhoc_units, kitchen_unit_message, safe_next
@@ -74,6 +75,7 @@ _MOST_ROWS = 500
 
 # Fridge, freezer, then the cupboard. Out follows these, and is not a location.
 _SECTION_ORDER = ("fridge", "freezer", "pantry", "other")
+_SHELVES = (StorageLocation.FRIDGE, StorageLocation.FREEZER, StorageLocation.PANTRY)
 
 
 def _search_pantry(views: list, q: str) -> list:
@@ -176,7 +178,9 @@ def _floor_note(db: Session, user: User, ingredient_id: int) -> str:
     return f"Keep at least {amount} {label} {ingredient.name}"
 
 
-def _pantry_note(db: Session, user: User, *, floor: int, cleared: int, staple: int) -> str:
+def _pantry_note(
+    db: Session, user: User, *, floor: int, cleared: int, staple: int, moved: int
+) -> str:
     """Words for an action that is not a ledger row, so they are not taken from the URL."""
     if floor:
         return _floor_note(db, user, floor)
@@ -187,6 +191,14 @@ def _pantry_note(db: Session, user: User, *, floor: int, cleared: int, staple: i
         ingredient = db.get(CanonicalIngredient, staple)
         if ingredient is not None and ingredient.is_staple:
             return f"Always have {ingredient.name}"
+    if moved:
+        item = db.scalar(
+            select(PantryItem).where(
+                PantryItem.user_id == user.id, PantryItem.ingredient_id == moved
+            )
+        )
+        if item is not None:
+            return f"{item.ingredient.name.capitalize()} is in the {item.location}"
     return ""
 
 
@@ -216,6 +228,7 @@ def _pantry_page(
     floor: int = 0,
     cleared: int = 0,
     staple: int = 0,
+    moved: int = 0,
     status_code: int = 200,
 ) -> HTMLResponse:
     views = pantry_view(db, user.id, include_empty=True)
@@ -251,7 +264,10 @@ def _pantry_page(
         package_caption=package_caption,
         level_error=level_error,
         change=_stock_changes(db, user, changed),
-        note=_pantry_note(db, user, floor=floor, cleared=cleared, staple=staple),
+        note=_pantry_note(
+            db, user, floor=floor, cleared=cleared, staple=staple, moved=moved
+        ),
+        shelves=_SHELVES,
         staples=staples,
         generated_at=page_generated_at(),
     )
@@ -266,6 +282,7 @@ def pantry_page(
     floor: int = 0,
     cleared: int = 0,
     staple: int = 0,
+    moved: int = 0,
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
@@ -279,6 +296,7 @@ def pantry_page(
         floor=floor,
         cleared=cleared,
         staple=staple,
+        moved=moved,
     )
 
 
@@ -439,6 +457,25 @@ def set_restock_floor(
     db.flush()
     sync_shopping(db, user.id)
     return RedirectResponse(_with_param(_pantry_url(q), "floor", ingredient.id), status_code=303)
+
+
+@router.post("/pantry/{ingredient_id}/location")
+def move_to_shelf(
+    ingredient_id: int,
+    location: StorageLocation = Form(...),
+    q: str = Form(""),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    ingredient = _catalog_ingredient(db, ingredient_id)
+    item = get_or_create_item(db, user.id, ingredient)
+    if item.location == StorageLocation.FREEZER and location != StorageLocation.FREEZER:
+        # Its shelf life starts when it comes out, not when it was bought.
+        confirm_level(db, user.id, ingredient)
+    item.location = location
+    db.flush()
+    sync_shopping(db, user.id)
+    return RedirectResponse(_with_param(_pantry_url(q), "moved", ingredient.id), status_code=303)
 
 
 @router.post("/pantry/{ingredient_id}/staple")

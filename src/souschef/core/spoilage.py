@@ -8,8 +8,9 @@ from enum import StrEnum
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from souschef.core.inventory import PantryView, live_events
+from souschef.core.inventory import PantryView, default_location, live_events
 from souschef.models import EventReason, InventoryEvent
+from souschef.models.inventory import StorageLocation
 
 USE_SOON_FRACTION = 0.75
 EXPIRY_USE_SOON_DAYS = 3
@@ -27,6 +28,11 @@ def _anchor(view: PantryView, last_purchase: dict[int, date]) -> date:
     return max(checked, bought) if bought else checked
 
 
+def _is_put_in_the_freezer(view: PantryView) -> bool:
+    freezer = StorageLocation.FREEZER
+    return view.item.location == freezer and default_location(view.ingredient) != freezer
+
+
 def classify(view: PantryView, last_purchase: dict[int, date], today: date) -> Freshness | None:
     if view.is_staple or view.quantity <= 0:
         return None
@@ -37,7 +43,7 @@ def classify(view: PantryView, last_purchase: dict[int, date], today: date) -> F
             return Freshness.PROBABLY_GONE
         return Freshness.USE_SOON if days_left <= EXPIRY_USE_SOON_DAYS else None
     life = view.ingredient.shelf_life_days
-    if not life:
+    if not life or _is_put_in_the_freezer(view):
         return None
     age = (today - _anchor(view, last_purchase)).days
     if age > life:

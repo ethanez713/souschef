@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tests.helpers import (
     ing,
+    plan_recipe,
     row_titles,
 )
 
@@ -709,7 +710,9 @@ def test_archive_hides_the_recipe_and_undo_restores_it(
     assert "Undo" in page.text
     assert f'action="/recipes/{recipe.id}/restore"' in page.text
     list_html = page.text.split('id="recipe-list"', 1)[1]
-    assert recipe.title not in list_html
+    listed, _, put_away = list_html.partition('<details class="put-away"')
+    assert recipe.title not in listed
+    assert recipe.title in put_away
     assert recipe.title not in row_titles(signed_in.get("/pick/recipe").text)
     assert recipe.title not in signed_in.get("/pick/recipe", params={"q": "Archive Me"}).text
 
@@ -744,3 +747,20 @@ def test_food_nobody_has_counted_is_a_question_on_the_recipe_page(
     assert "not counted" in page
     assert '<span class="badge warn">Check</span>' in page
     assert "have none" not in page
+
+
+def test_an_archived_recipe_can_be_found_and_restored(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = plan_recipe(seeded_session, web_user, "Easy Meatloaf", "https://example.com/meatloaf")
+    signed_in.post(f"/recipes/{recipe.id}/archive")
+
+    assert "Archived (1)" in signed_in.get("/recipes").text
+    found = signed_in.get("/recipes?q=meatloaf").text
+    assert "No recipe matches" not in found
+    assert f'action="/recipes/{recipe.id}/restore"' in found
+
+    signed_in.post(f"/recipes/{recipe.id}/restore")
+    page = signed_in.get("/recipes").text
+    assert "Archived (" not in page
+    assert "Easy Meatloaf" in page

@@ -215,6 +215,15 @@ def recipes_page(
     needle = q.strip().casefold()
     if needle:
         suggestions = [s for s in suggestions if _recipe_matches(s.recipe, needle)]
+    put_away = [
+        recipe
+        for recipe in db.scalars(
+            select(Recipe)
+            .where(Recipe.user_id == user.id, Recipe.is_archived.is_(True))
+            .order_by(Recipe.title)
+        )
+        if not needle or _recipe_matches(recipe, needle)
+    ]
     archived_recipe = db.get(Recipe, archived) if archived else None
     if (
         archived_recipe is None
@@ -234,6 +243,7 @@ def recipes_page(
             import_url or request.query_params.get("import") or (not suggestions and not needle)
         ),
         archived=archived_recipe,
+        put_away=put_away,
         toast_message="" if archived_recipe is not None or toast != "Restored" else "Restored",
     )
 

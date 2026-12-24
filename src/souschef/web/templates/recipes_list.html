@@ -10,7 +10,7 @@
     {% endfor %}
   {% endif %}
 {% endfor %}
-{% if not grouped.values()|select|list %}
+{% if not grouped.values()|select|list and not (query and put_away) %}
   <div class="empty">
     {% if query %}
       <p>No recipe matches “{{ query }}”.</p>
@@ -18,4 +18,14 @@
       <p>No recipes yet. Import one above.</p>
     {% endif %}
   </div>
+{% endif %}
+{% if put_away %}
+<details class="put-away"{% if query %} open{% endif %}>
+  <summary>Archived ({{ put_away|length }})</summary>
+  {% for recipe in put_away %}
+    {% set title %}<a href="/recipes/{{ recipe.id }}">{{ recipe.title }}</a>{% endset %}
+    {% set trail %}<form method="post" action="/recipes/{{ recipe.id }}/restore" class="inline"><button class="btn small" type="submit">Restore</button></form>{% endset %}
+    {{ row(title, trail=trail) }}
+  {% endfor %}
+</details>
 {% endif %}

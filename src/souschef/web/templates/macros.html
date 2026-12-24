@@ -94,12 +94,44 @@
 </form>
 {% endmacro %}
 
+{# Food that left without a recipe: a snack, breakfast, the bin. #}
+{% macro used_forms(v, query='') %}
+{% set used_url = '/pantry/' ~ v.ingredient.id ~ '/used' %}
+{% set unit = v.ingredient|unit_label(v.quantity) %}
+<div class="one-of-three">
+  <form method="post" action="{{ used_url }}" hx-post="{{ used_url }}" hx-target="#pantry-list" hx-swap="innerHTML">
+    <input type="hidden" name="q" value="{{ query }}">
+    <button type="submit" name="share" value="0.5">Used half</button>
+    <button type="submit" name="share" value="1">Used it up</button>
+  </form>
+  <form method="post" action="/pantry/{{ v.ingredient.id }}/discard"
+        hx-post="/pantry/{{ v.ingredient.id }}/discard" hx-target="#pantry-list" hx-swap="innerHTML">
+    <input type="hidden" name="q" value="{{ query }}">
+    <button class="danger" type="submit">Threw out</button>
+  </form>
+</div>
+<form method="post" action="{{ used_url }}" hx-post="{{ used_url }}" hx-target="#pantry-list" hx-swap="innerHTML">
+  <input type="hidden" name="q" value="{{ query }}">
+  <input type="hidden" name="unit" value="{{ v.ingredient|form_unit(v.quantity) }}">
+  <div class="controls">
+    <div class="field">
+      <label for="used-{{ v.ingredient.id }}">Used some</label>
+      <input id="used-{{ v.ingredient.id }}" name="quantity" type="number" step="any" min="0" inputmode="decimal" required
+             aria-label="Used some {{ v.ingredient.name }} ({{ unit }})">
+    </div>
+    <span class="floor-unit">{{ unit }}</span>
+    <button type="submit">Take off</button>
+  </div>
+</form>
+{% endmacro %}
+
 {# A tracked pantry item. The confidence bubble marks a level that is uncertain
    (certainty under 0.6) or stock that is probably gone; the words are not shown.
    The name opens the item sheet; the amount box is unchanged. #}
 {% macro pantry_card(v, freshness, query='', next='', amount=none) %}
 {% set status = freshness.get(v.ingredient.id) %}
-{% set shown = (v.quantity|entry_amount(v.ingredient)) if amount is none else amount %}
+{% set on_hand = amount is none %}
+{% set shown = (v.quantity|entry_amount(v.ingredient)) if on_hand else amount %}
 {% set show_mark = status == 'probably gone' or v.certainty < 0.6 %}
 {% set sub -%}
 {%- if v.item.expires_on -%}expires {{ v.item.expires_on.strftime('%-d %b') }}{%- endif -%}
@@ -125,11 +157,7 @@
   If the amount is right, tap the tick beside it.</p>
 {% endif %}
 <div class="sheet-actions">
-  <form method="post" action="/pantry/{{ v.ingredient.id }}/discard"
-        hx-post="/pantry/{{ v.ingredient.id }}/discard" hx-target="#pantry-list" hx-swap="innerHTML">
-    <input type="hidden" name="q" value="{{ query }}">
-    <button class="block danger" type="submit">Threw out</button>
-  </form>
+  {% if on_hand %}{{ used_forms(v, query) }}{% endif %}
   {{ shelf_form(v, query) }}
   <form method="post" action="/pantry/{{ v.ingredient.id }}/floor"
         hx-post="/pantry/{{ v.ingredient.id }}/floor" hx-target="#pantry-list" hx-swap="innerHTML">

@@ -366,16 +366,40 @@ def discard_item(
     session: Session, user_id: int, ingredient: CanonicalIngredient
 ) -> InventoryEvent | None:
     """Throw out everything held of an ingredient. None when there was nothing."""
+    return _take_out(
+        session, user_id, ingredient, 1.0, reason=EventReason.WASTE, note="thrown out"
+    )
+
+
+def use_share(
+    session: Session, user_id: int, ingredient: CanonicalIngredient, share: float
+) -> InventoryEvent | None:
+    """Use a share of what is there, outside any recipe. None when there was nothing."""
+    return _take_out(session, user_id, ingredient, share, reason=EventReason.USED)
+
+
+def use_amount(
+    session: Session, user_id: int, ingredient: CanonicalIngredient, amount: float
+) -> InventoryEvent | None:
+    """Use an amount in base units. More than is there empties it: the level was wrong."""
+    held = get_or_create_item(session, user_id, ingredient).quantity
+    return use_share(session, user_id, ingredient, min(1.0, amount / held) if held > 0 else 1.0)
+
+
+def _take_out(
+    session: Session,
+    user_id: int,
+    ingredient: CanonicalIngredient,
+    share: float,
+    *,
+    reason: EventReason,
+    note: str | None = None,
+) -> InventoryEvent | None:
     item = get_or_create_item(session, user_id, ingredient)
     if item.quantity <= 0:
         return None
     return record_event(
-        session,
-        user_id,
-        ingredient,
-        reason=EventReason.WASTE,
-        delta=-item.quantity,
-        note="thrown out",
+        session, user_id, ingredient, reason=reason, delta=-item.quantity * share, note=note
     )
 
 
@@ -405,12 +429,13 @@ _UNDOABLE = frozenset(
         EventReason.MANUAL,
         EventReason.PURCHASE,
         EventReason.WASTE,
+        EventReason.USED,
     }
 )
 
 
 def undo_event(session: Session, user_id: int, event_id: int) -> InventoryEvent | None:
-    """Void one live confirm, correction, purchase or discard, then refold.
+    """Void one live pantry edit, then refold.
 
     Later events replay on top. A cook belongs to its cook record, so it is
     not undone from a pantry toast.

@@ -21,6 +21,8 @@ from souschef.core.inventory import (
     record_event,
     save_package_size,
     undo_event,
+    use_amount,
+    use_share,
 )
 from souschef.core.spoilage import freshness_by_ingredient
 from souschef.core.units import (
@@ -35,6 +37,7 @@ from souschef.core.units import (
     parse_package_answer,
     resolve_entry,
     resolve_entry_unit,
+    smallest_stock,
     to_base,
 )
 from souschef.db import get_db
@@ -44,7 +47,7 @@ from souschef.web import auth
 from souschef.web.common import is_htmx, on_hand, sync_shopping
 from souschef.web.forms import add_form_units, adhoc_units, kitchen_unit_message, safe_next
 from souschef.web.routes.home import render_home
-from souschef.web.templating import page_generated_at, render
+from souschef.web.templating import page_generated_at, render, stock_amount, viewer_units
 from souschef.web.toasts import change_toast
 
 router = APIRouter()
@@ -140,23 +143,31 @@ def _stock_changes(db: Session, user: User, changed: str) -> dict | None:
 
 
 def _stock_change(db: Session, user: User, event_id: int) -> dict | None:
-    """The undo toast for a stock edit, including a discard.
-
-    Purchases, confirms and corrections already come from the shared helper.
-    A waste event is only toasted from the pantry, as "Threw out <name>".
-    """
+    """The undo toast for a stock edit, including the ones only the pantry page makes."""
     change = change_toast(db, user, event_id)
     if change is not None or not event_id:
         return change
     event = db.get(InventoryEvent, event_id)
     if event is None or event.user_id != user.id or event.voided_at is not None:
         return None
-    if event.reason != EventReason.WASTE:
-        return None
     ingredient = db.get(CanonicalIngredient, event.ingredient_id)
     if ingredient is None:
         return None
-    return {"message": f"Threw out {ingredient.name}", "event_id": event.id}
+    message = _taken_out_message(event, ingredient, user)
+    return {"message": message, "event_id": event.id} if message else None
+
+
+def _taken_out_message(
+    event: InventoryEvent, ingredient: CanonicalIngredient, user: User
+) -> str:
+    if event.reason == EventReason.WASTE:
+        return f"Threw out {ingredient.name}"
+    if event.reason != EventReason.USED:
+        return ""
+    if event.resulting_quantity < smallest_stock(ingredient.base_unit):
+        return f"Used up {ingredient.name}"
+    left = stock_amount(event.resulting_quantity, ingredient, *viewer_units(user))
+    return f"{ingredient.name.capitalize()}: {left} left"
 
 
 def _floor_note(db: Session, user: User, ingredient_id: int) -> str:
@@ -202,7 +213,7 @@ def _pantry_note(
     return ""
 
 
-def _floor_amount(quantity: str) -> float:
+def _more_than_zero(quantity: str) -> float:
     value = parse_amount(quantity)
     if value <= 0:
         raise ValueError("Amount has to be more than zero.")
@@ -425,6 +436,34 @@ def discard_stock(
     return RedirectResponse(_with_param(_pantry_url(q), "changed", event.id), status_code=303)
 
 
+@router.post("/pantry/{ingredient_id}/used")
+def use_stock(
+    request: Request,
+    ingredient_id: int,
+    share: float = Form(0.0, ge=0, le=1),
+    quantity: str = Form(""),
+    unit: str = Form(""),
+    q: str = Form(""),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    """Food eaten outside a recipe: a share of what is there, or a typed amount."""
+    ingredient = _catalog_ingredient(db, ingredient_id)
+    try:
+        if share:
+            event = use_share(db, user.id, ingredient, share)
+        else:
+            entered = resolve_entry_unit(ingredient, user.unit_system or "us", unit)
+            amount = to_base(_more_than_zero(quantity), entered, physical_of(ingredient))
+            event = use_amount(db, user.id, ingredient, amount)
+    except (UnitConversionError, ValueError) as exc:
+        return _check_error(request, db, user, q, "", f"{ingredient.name}: {exc}")
+    if event is None:
+        return RedirectResponse(_pantry_url(q), status_code=303)
+    sync_shopping(db, user.id)
+    return RedirectResponse(_with_param(_pantry_url(q), "changed", event.id), status_code=303)
+
+
 @router.post("/pantry/{ingredient_id}/floor")
 def set_restock_floor(
     request: Request,
@@ -447,7 +486,7 @@ def set_restock_floor(
         )
     try:
         item.restock_threshold = to_base(
-            _floor_amount(quantity),
+            _more_than_zero(quantity),
             resolve_entry_unit(ingredient, user.unit_system or "us", unit),
             physical_of(ingredient),
         )

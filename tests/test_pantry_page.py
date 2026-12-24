@@ -1130,3 +1130,45 @@ def test_portions_are_counted_one_by_one(
         v for v in pantry_view(seeded_session, web_user.id) if v.ingredient.name == "frozen chili"
     )
     assert view.quantity == 2
+
+
+def test_food_eaten_outside_a_recipe_comes_off_by_a_tap_or_an_amount(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    eggs = ing(seeded_session, "eggs")
+    record_event(seeded_session, web_user.id, eggs, reason=EventReason.PURCHASE, delta=12)
+    seeded_session.commit()
+    used = f"/pantry/{eggs.id}/used"
+
+    half = signed_in.post(used, data={"share": "0.5"})
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 6
+    assert "Eggs: 6 eggs left" in signed_in.get(half.headers["location"]).text
+
+    signed_in.post(used, data={"quantity": "2"})
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 4
+
+    gone = signed_in.post(used, data={"share": "1"})
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 0
+    page = signed_in.get(gone.headers["location"]).text
+    assert "Used up eggs" in page
+    assert used not in page
+
+    signed_in.post(f"/pantry/undo/{gone.headers['location'].rsplit('=', 1)[1]}")
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 4
+
+
+def test_using_more_than_is_there_empties_it_and_nonsense_changes_nothing(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    eggs = ing(seeded_session, "eggs")
+    record_event(seeded_session, web_user.id, eggs, reason=EventReason.PURCHASE, delta=3)
+    seeded_session.commit()
+    used = f"/pantry/{eggs.id}/used"
+
+    for bad in ("", "0", "-1", "lots"):
+        assert signed_in.post(used, data={"quantity": bad}).status_code == 400
+    assert signed_in.post(used, data={"share": "2"}).status_code == 422
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 3
+
+    signed_in.post(used, data={"quantity": "10"})
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 0

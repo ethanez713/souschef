@@ -363,6 +363,9 @@ dialog.sheet.sheet-stay[open] {
 .sheet-actions form { margin: 0; }
 .note + .sheet-actions { margin-top: var(--sp-4); }
 .shelf-choice { display: flex; gap: var(--sp-2); }
+.one-of-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
+.one-of-three form { display: contents; }
+.one-of-three button { padding-left: var(--sp-1); padding-right: var(--sp-1); }
 .shelf-choice button { flex: 1; }
 .shelf-choice button[aria-pressed="true"] { background: var(--surface-accent-soft); color: var(--on-accent-soft); border-color: var(--orange-200); }
 .sheet-actions .controls + button { margin-top: var(--sp-2); }

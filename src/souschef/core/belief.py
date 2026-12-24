@@ -85,7 +85,7 @@ def step(
             quantity -= used
             low -= used * (1 + cook_estimate_error)
             high -= used * (1 - cook_estimate_error)
-    elif event.reason == EventReason.WASTE:
+    elif event.reason in (EventReason.WASTE, EventReason.USED):
         quantity, low, high = quantity + delta, low + delta, high + delta
         if quantity <= 0:
             quantity = low = high = 0.0

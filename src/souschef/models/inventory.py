@@ -27,6 +27,7 @@ class EventReason(enum.StrEnum):
     COOK = "cook"  # debited by cooking a recipe
     MANUAL = "manual"  # user corrected the level directly
     WASTE = "waste"
+    USED = "used"  # eaten or used up outside a recipe
     CONFIRM = "confirm"  # user physically checked; level unchanged, range collapsed
     INITIAL = "initial"  # seeding an item for the first time
 

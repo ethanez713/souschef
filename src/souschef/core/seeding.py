@@ -34,6 +34,23 @@ def load_seed_file(path: Path | None = None) -> list[dict]:
     return payload["ingredients"]
 
 
+def _user_sized_package(ing: CanonicalIngredient, rec: dict) -> bool:
+    """Whether the stored size is one somebody typed.
+
+    A size typed before sizes were marked differs from the catalog's while still carrying
+    the catalog's source, so a new size in the seed file needs a new ``package_source``.
+    """
+    if ing.package_source == PACKAGE_SOURCE_USER:
+        return True
+    if ing.package_qty is None:
+        return False
+    stored = (ing.package_qty, ing.package_unit)
+    return ing.package_source == rec.get("package_source") and stored != (
+        rec.get("package_qty"),
+        rec.get("package_unit"),
+    )
+
+
 def seed_ingredients(session: Session, path: Path | None = None) -> tuple[int, int, int]:
     """Insert or update canonical ingredients and their seed aliases.
 
@@ -70,7 +87,9 @@ def seed_ingredients(session: Session, path: Path | None = None) -> tuple[int, i
             ing.base_unit = rec.get("base_unit", "g")
         ing.density_g_per_ml = rec.get("density_g_per_ml")
         ing.grams_per_count = rec.get("grams_per_count")
-        if ing.package_source != PACKAGE_SOURCE_USER:
+        if _user_sized_package(ing, rec):
+            ing.package_source = PACKAGE_SOURCE_USER
+        else:
             ing.package_qty = rec.get("package_qty")
             ing.package_unit = rec.get("package_unit")
             ing.package_noun = rec.get("package_noun")

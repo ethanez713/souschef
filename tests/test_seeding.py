@@ -56,9 +56,23 @@ def test_a_reload_keeps_a_package_size_the_user_typed(session: Session, catalog:
     assert (_gochujang(session).package_qty, _gochujang(session).package_unit) == (200, "g")
 
 
-def test_a_reload_updates_a_package_size_nobody_typed(session: Session, catalog: Path) -> None:
+def test_a_reload_keeps_a_typed_size_from_before_sizes_were_marked(
+    session: Session, catalog: Path
+) -> None:
     seed_ingredients(session, catalog)
-    _write(catalog, name="gochujang", package_qty=1000)
+    _gochujang(session).package_qty = 200
+
+    for _ in range(2):
+        seed_ingredients(session, catalog)
+
+    assert _gochujang(session).package_qty == 200
+
+
+def test_a_reload_updates_a_package_size_from_a_new_source(
+    session: Session, catalog: Path
+) -> None:
+    seed_ingredients(session, catalog)
+    _write(catalog, name="gochujang", package_qty=1000, package_source="Open Food Facts")
 
     seed_ingredients(session, catalog)
 

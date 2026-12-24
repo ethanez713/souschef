@@ -111,10 +111,10 @@ def _state(
         ),
         pytest.param(
             _state(2, 1, 3, 0, 0),
-            "You're set",
-            None,
-            "circle-check",
-            id="a check with nothing to buy is not the next step",
+            "Check 3 things your plan needs",
+            "/shopping#check-first",
+            "search",
+            id="nobody is set while the plan rests on unchecked food",
         ),
         pytest.param(
             _state(4, 2, 0, 0, 0),
@@ -398,6 +398,9 @@ def _step_from_shopping(shop_html: str) -> str | None:
     basket = re.search(r"Add (\d+) ticked", shop_html)
     if basket:
         return f"Add {int(basket.group(1))} to the pantry"
+    if audit:
+        n = int(audit.group(1))
+        return f"Check {n} {'thing' if n == 1 else 'things'} your plan needs"
     return "You're set"
 
 

@@ -35,14 +35,15 @@ def next_step(state: NextStepState) -> NextStep:
         return NextStep("Add your first recipe", "/recipes?import=1", "book-open")
     if state.planned_ahead <= 0:
         return NextStep("Plan this week", "/plan", "calendar-days")
+    things = f"{state.check_count} {'thing' if state.check_count == 1 else 'things'}"
     if state.check_count > 0 and state.to_get > 0:
-        noun = "thing" if state.check_count == 1 else "things"
-        label = f"Check {state.check_count} {noun} before you shop"
-        return NextStep(label, "/shopping#check-first", "search")
+        return NextStep(f"Check {things} before you shop", "/shopping#check-first", "search")
     if state.to_get > 0:
         return NextStep(f"Shop: {state.to_get} to get", "/shopping", "shopping-basket")
     if state.in_basket > 0:
         return NextStep(f"Add {state.in_basket} to the pantry", "/shopping", "refrigerator")
+    if state.check_count > 0:
+        return NextStep(f"Check {things} your plan needs", "/shopping#check-first", "search")
     return NextStep("You're set", None, "circle-check")
 
 

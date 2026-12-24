@@ -92,7 +92,7 @@ souschef restore backups/souschef-20260818T193000Z.db   # roll back to one
 
 Snapshots go through SQLite's backup API rather than a file copy, which would
 risk a torn read mid-write. Restore replaces the live database, so stop the app
-first; the database it replaces is kept beside it as `souschef.db.replaced`.
+first; the database it replaces is kept beside it as `souschef.db.replaced-<time>`.
 
 ### Backing it with something other than this machine
 

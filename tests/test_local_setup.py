@@ -106,16 +106,46 @@ def test_backup_then_restore_recovers_the_database(install: Settings) -> None:
     assert _read_note(install) == "before"
 
 
-def test_restore_clears_the_write_ahead_log(install: Settings) -> None:
-    """A stale -wal belongs to the replaced database and would corrupt the restored one."""
+def test_restore_keeps_writes_still_in_the_replaced_databases_log(install: Settings) -> None:
+    """A killed app leaves its newest rows in the -wal file, not in the database file."""
     _seed_database(install, "before")
     cmd_backup(argparse.Namespace(keep=14))
-    wal = install.db_path.with_name(install.db_path.name + "-wal")
-    wal.write_bytes(b"stale")
 
-    snapshots = storage_module.get_storage().keys("backups")
-    assert cmd_restore(argparse.Namespace(snapshot=snapshots[0])) == 0
-    assert not wal.exists()
+    live = sqlite3.connect(install.db_path)
+    live.execute("PRAGMA journal_mode=WAL")
+    with live:
+        live.execute("UPDATE note SET text = 'only in the log'")
+    try:
+        snapshot = storage_module.get_storage().keys("backups")[0]
+        assert cmd_restore(argparse.Namespace(snapshot=snapshot)) == 0
+    finally:
+        aside = next(install.db_path.parent.glob("*.replaced-*Z"))
+        with sqlite3.connect(aside) as replaced:
+            kept = replaced.execute("SELECT text FROM note").fetchone()[0]
+        replaced.close()
+        live.close()
+    assert kept == "only in the log"
+    assert _read_note(install) == "before"
+
+
+def test_restore_brings_an_old_snapshot_to_the_current_schema(install: Settings) -> None:
+    _seed_database(install, "before")
+    cmd_backup(argparse.Namespace(keep=14))
+    snapshot = storage_module.get_storage().keys("backups")[0]
+
+    assert cmd_restore(argparse.Namespace(snapshot=snapshot)) == 0
+
+    connection = sqlite3.connect(install.db_path)
+    try:
+        assert connection.execute("SELECT count(*) FROM recipe").fetchone() == (0,)
+    finally:
+        connection.close()
+
+
+def test_backup_never_removes_the_snapshot_it_just_made(install: Settings) -> None:
+    _seed_database(install, "before")
+    assert cmd_backup(argparse.Namespace(keep=0)) == 0
+    assert len(storage_module.get_storage().keys("backups")) == 1
 
 
 def test_backup_prunes_the_oldest_snapshots(install: Settings) -> None:

@@ -8,6 +8,8 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from sqlalchemy import make_url
+
 from souschef.config import get_settings
 from souschef.storage import Storage
 
@@ -40,14 +42,17 @@ def cmd_init(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _stamp() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+
+
 def _save_snapshot() -> str:
     """Snapshot the configured database into storage and return its key."""
     from souschef.snapshots import snapshot_postgres, snapshot_sqlite
     from souschef.storage import get_storage
 
     settings = get_settings()
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    key = f"{BACKUP_PREFIX}/{_snapshot_stem()}-{stamp}.db"
+    key = f"{BACKUP_PREFIX}/{_snapshot_stem()}-{_stamp()}.db"
     with tempfile.TemporaryDirectory() as scratch:
         staged = Path(scratch) / "snapshot.db"
         if settings.database_url:
@@ -76,7 +81,7 @@ def cmd_backup(args: argparse.Namespace) -> int:
     storage = get_storage()
     prefix = f"{BACKUP_PREFIX}/{_snapshot_stem()}-"
     snapshots = [k for k in _snapshots(storage) if k.startswith(prefix)]
-    stale = snapshots[: max(0, len(snapshots) - args.keep)]
+    stale = snapshots[: -max(1, args.keep)]
     for old in stale:
         storage.delete(old)
 
@@ -130,17 +135,24 @@ def _restore_hosted(data: bytes) -> None:
 
 
 def _restore_file(db_path: Path, data: bytes) -> None:
-    if db_path.is_file():
-        aside = db_path.with_name(db_path.name + ".replaced")
-        db_path.replace(aside)
-        print(f"Previous database moved to {aside}")
-    db_path.write_bytes(data)
-    db_path.chmod(0o600)
+    from souschef.schema import upgrade_schema
 
-    # A leftover write-ahead log belongs to the database that was just replaced;
-    # SQLite would replay it into the restored one and corrupt it.
-    for suffix in ("-wal", "-shm"):
-        db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
+    staged = db_path.with_name(db_path.name + ".restoring")
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_bytes(data)
+    staged.chmod(0o600)
+    upgrade_schema(make_url(f"sqlite+pysqlite:///{staged}"))
+
+    if db_path.is_file():
+        aside = f"{db_path.name}.replaced-{_stamp()}"
+        # The write-ahead log moves too. It can hold the newest writes of the database
+        # it belongs to, and SQLite would replay it into the restored one.
+        for suffix in ("", "-wal", "-shm"):
+            part = db_path.with_name(db_path.name + suffix)
+            if part.exists():
+                part.replace(db_path.with_name(aside + suffix))
+        print(f"Previous database moved to {db_path.with_name(aside)}")
+    staged.replace(db_path)
 
 
 def cmd_rebuild(args: argparse.Namespace) -> int:

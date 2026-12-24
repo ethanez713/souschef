@@ -19,6 +19,7 @@ looking cookable when it isn't.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -27,7 +28,13 @@ from sqlalchemy.orm import Session
 from souschef.core.catalog import create_ingredient, find_ingredient
 from souschef.core.inventory import physical_of
 from souschef.core.matching import IngredientMatcher
-from souschef.core.units import UnitConversionError, dimension_of, to_base
+from souschef.core.units import (
+    InputUnitError,
+    UnitConversionError,
+    dimension_of,
+    parse_input_unit,
+    to_base,
+)
 from souschef.ingest.recipes.jsonld import RawRecipe, unescape_text
 from souschef.ingest.recipes.parsing import parse_all, parse_and_match, parse_line
 from souschef.logconfig import get_logger
@@ -160,6 +167,60 @@ def rematch_unmatched(session: Session, recipe: Recipe) -> None:
         session.flush()
 
 
+_LEADING_AMOUNT = re.compile(
+    r"^\s*(?:(?P<whole>\d+)\s+(?P<top>\d+)/(?P<bottom>\d+)"
+    r"|(?P<num>\d+)/(?P<den>\d+)"
+    r"|(?P<int>\d*)\s?(?P<glyph>[¼½¾⅓⅔⅛⅜⅝⅞])"
+    r"|(?P<plain>\d+(?:\.\d+)?))(?![\d/.–-])"
+)
+
+
+def split_leading_amount(line: RecipeIngredient) -> tuple[float, str] | None:
+    """``(amount, rest)`` when the line's one number can be rescaled where it stands.
+
+    None when another figure on the line ("120 g/4 oz", "8 ounces carrots (about 2)")
+    would be left at the recipe's own servings beside a scaled one.
+    """
+    found = _LEADING_AMOUNT.match(line.raw_text)
+    if found is None or line.quantity is None:
+        return None
+    if found["plain"]:
+        amount = float(found["plain"])
+    elif found["glyph"]:
+        amount = float(found["int"] or 0) + unicodedata.numeric(found["glyph"])
+    elif found["whole"]:
+        amount = float(found["whole"]) + float(found["top"]) / (float(found["bottom"]) or 1)
+    else:
+        amount = float(found["num"]) / (float(found["den"]) or 1)
+    rest = line.raw_text[found.end() :]
+    if abs(amount - line.quantity) > 0.01 or any(ch.isnumeric() for ch in rest):
+        return None
+    return amount, rest
+
+
+def _line_in_base_units(line: RecipeIngredient, ingredient: CanonicalIngredient) -> float:
+    """What a line asks for in the ingredient's base unit.
+
+    "1 can tomato paste" is one retail package when the paste is stocked by weight. A
+    package word that contradicts the catalog's own ("1 jar" of something sold in tubs)
+    is not guessed at.
+    """
+    physical = physical_of(ingredient)
+    quantity = line.quantity or 0.0
+    try:
+        _measure, package_word = parse_input_unit(line.unit)
+    except InputUnitError:
+        package_word = None
+    if (
+        package_word
+        and ingredient.base_unit != "count"
+        and ingredient.package_qty
+        and ingredient.package_noun in (None, package_word)
+    ):
+        return to_base(quantity * ingredient.package_qty, ingredient.package_unit, physical)
+    return to_base(quantity, line.unit, physical)
+
+
 def recipe_requirements(
     session: Session,
     recipe: Recipe,
@@ -197,7 +258,7 @@ def recipe_requirements(
             continue
 
         try:
-            base = to_base(line.quantity * scale, line.unit, physical_of(ingredient))
+            base = _line_in_base_units(line, ingredient) * scale
         except UnitConversionError as exc:
             log.warning(
                 "Recipe %d: %r needs %s but %r has no density or per-item weight (%s)",

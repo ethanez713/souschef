@@ -20,6 +20,7 @@ from souschef.core.matching import (
     normalize,
     strip_noise,
 )
+from souschef.ingest.recipes.parsing import parse_and_match
 from souschef.models import IngredientAlias
 from souschef.models.ingredient import AliasSource
 
@@ -273,3 +274,22 @@ def test_normalize_is_stable() -> None:
     assert normalize("Extra-Virgin Olive Oil!") == "extra virgin olive oil"
     assert normalize("  MULTIPLE   SPACES  ") == "multiple spaces"
     assert normalize("") == ""
+
+
+@pytest.mark.parametrize(
+    ("line", "food"),
+    [
+        ("2 tins chopped tomatoes", "canned diced tomatoes"),
+        ("2 chopped tomatoes", "tomato"),
+        ("6 bone-in, skin-on chicken thighs", "chicken thigh"),
+        ("1 bunch of fresh oregano", "fresh oregano"),
+        ("1 tsp oregano", "dried oregano"),
+        ("2 stock cubes", "stock cube"),
+    ],
+)
+def test_the_form_of_a_food_decides_which_food_it_is(
+    seeded_session: Session, line: str, food: str
+) -> None:
+    match = parse_and_match(line, IngredientMatcher(seeded_session)).match
+    assert match is not None
+    assert match.name == food

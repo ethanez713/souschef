@@ -16,9 +16,12 @@ from souschef.core.units import (
     dimension_of,
     entry_form_unit,
     entry_label,
+    exact_entry_amount,
     format_entry_amount,
     format_quantity,
+    kitchen_number,
     normalize_unit,
+    smallest_stock,
 )
 from souschef.models import CanonicalIngredient, User
 from souschef.planning.next_step import readiness_chip, recipe_readiness
@@ -88,8 +91,8 @@ def _quantity(
 def stock_amount(
     quantity: float, ingredient: CanonicalIngredient, system: str, show_alt: bool
 ) -> str:
-    """Pantry levels. A remainder below one base unit reads as out, not "0.4 g"."""
-    if 0 < quantity < 1:
+    """Pantry levels. "0.4 g" reads as out, and half an onion does not."""
+    if 0 < quantity < smallest_stock(ingredient.base_unit):
         return "out"
     return _format_for(float(quantity), ingredient.base_unit, ingredient, system, show_alt)
 
@@ -122,6 +125,12 @@ def _form_unit(context: dict, ingredient: CanonicalIngredient, value: float | No
 def _entry_amount(context: dict, value: float, ingredient: CanonicalIngredient) -> str:
     system, _show_alt = _user_system(context)
     return format_entry_amount(float(value), ingredient, system)
+
+
+@pass_context
+def _entry_exact(context: dict, value: float, ingredient: CanonicalIngredient) -> float:
+    system, _show_alt = _user_system(context)
+    return exact_entry_amount(float(value), ingredient, system)
 
 
 def _plain_amount(qty: float) -> str:
@@ -278,6 +287,8 @@ templates.env.filters["stock"] = _stock
 templates.env.filters["unit_label"] = _unit_label
 templates.env.filters["form_unit"] = _form_unit
 templates.env.filters["entry_amount"] = _entry_amount
+templates.env.filters["entry_exact"] = _entry_exact
+templates.env.filters["kitchen_number"] = kitchen_number
 templates.env.filters["shop_qty"] = _shop_qty
 templates.env.filters["shop_need"] = _shop_need
 templates.env.filters["shop_unit"] = purchase_form_unit

@@ -512,7 +512,10 @@
       "aliases": [
         "crushed red pepper",
         "chili flakes",
-        "pepper flakes"
+        "pepper flakes",
+        "chilli flakes",
+        "red pepper chili flakes",
+        "red chili flakes"
       ]
     },
     {
@@ -772,7 +775,8 @@
       "package_unit": "g",
       "shelf_life_days": 1095,
       "aliases": [
-        "cayenne"
+        "cayenne",
+        "cayenne powder"
       ],
       "is_staple": true
     },
@@ -933,7 +937,11 @@
         "russet potato",
         "yukon gold",
         "yukon gold potatoes",
-        "white potato"
+        "white potato",
+        "baby potatoes",
+        "new potatoes",
+        "floury potatoes",
+        "waxy potatoes"
       ],
       "count_noun": "potato"
     },
@@ -979,6 +987,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.6,
+      "grams_per_count": 17.0,
       "package_qty": 283,
       "package_unit": "g",
       "shelf_life_days": 10,
@@ -1083,6 +1092,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.37,
+      "grams_per_count": 340.0,
       "package_qty": 340,
       "package_unit": "g",
       "shelf_life_days": 10,
@@ -1095,6 +1105,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.35,
+      "grams_per_count": 19.0,
       "package_qty": 454,
       "package_unit": "g",
       "shelf_life_days": 7,
@@ -1111,6 +1122,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.4,
+      "grams_per_count": 600.0,
       "package_qty": 600,
       "package_unit": "g",
       "shelf_life_days": 10,
@@ -1169,6 +1181,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.29,
+      "grams_per_count": 18.0,
       "package_qty": 227,
       "package_unit": "g",
       "shelf_life_days": 7,
@@ -1176,7 +1189,9 @@
         "cremini mushrooms",
         "button mushrooms",
         "white mushrooms",
-        "baby bella"
+        "baby bella",
+        "chestnut mushrooms",
+        "mushroom"
       ]
     },
     {
@@ -1201,6 +1216,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.4,
+      "grams_per_count": 16.0,
       "package_qty": 454,
       "package_unit": "g",
       "shelf_life_days": 6,
@@ -1213,6 +1229,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.36,
+      "grams_per_count": 900.0,
       "package_qty": 900,
       "package_unit": "g",
       "shelf_life_days": 30,
@@ -1450,6 +1467,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 1.05,
+      "grams_per_count": 150.0,
       "package_qty": 907,
       "package_unit": "g",
       "shelf_life_days": 3,
@@ -1557,6 +1575,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.9,
+      "grams_per_count": 28.0,
       "package_qty": 340,
       "package_unit": "g",
       "shelf_life_days": 10,
@@ -1572,6 +1591,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 1.0,
+      "grams_per_count": 75.0,
       "package_qty": 454,
       "package_unit": "g",
       "shelf_life_days": 5,
@@ -1604,6 +1624,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 1.05,
+      "grams_per_count": 225.0,
       "package_qty": 454,
       "package_unit": "g",
       "shelf_life_days": 4,
@@ -1622,6 +1643,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 1.05,
+      "grams_per_count": 170.0,
       "package_qty": 418,
       "package_unit": "g",
       "shelf_life_days": 2,
@@ -1652,6 +1674,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 1.05,
+      "grams_per_count": 170.0,
       "package_qty": 454,
       "package_unit": "g",
       "shelf_life_days": 2,
@@ -1745,6 +1768,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.911,
+      "grams_per_count": 113.0,
       "package_qty": 454,
       "package_unit": "g",
       "shelf_life_days": 60,
@@ -2019,6 +2043,7 @@
       "tracking_mode": "bulk",
       "base_unit": "g",
       "density_g_per_ml": 0.25,
+      "grams_per_count": 28.0,
       "package_qty": 567,
       "package_unit": "g",
       "shelf_life_days": 7,
@@ -2040,7 +2065,10 @@
       "shelf_life_days": 1095,
       "aliases": [
         "diced tomatoes",
-        "canned tomatoes"
+        "canned tomatoes",
+        "canned chopped tomatoes",
+        "tinned tomatoes",
+        "tinned chopped tomatoes"
       ],
       "count_noun": "can",
       "package_noun": "can",
@@ -2228,9 +2256,7 @@
       "package_unit": "ml",
       "shelf_life_days": 365,
       "aliases": [
-        "beef broth",
-        "beef stock cube",
-        "bouillon cube"
+        "beef broth"
       ]
     },
     {
@@ -2323,7 +2349,8 @@
       "aliases": [
         "mustard",
         "whole grain mustard",
-        "yellow mustard"
+        "yellow mustard",
+        "prepared mustard"
       ],
       "package_noun": "bottle",
       "package_source": "Open Food Facts, median of 5 US products, 2026-10"
@@ -2603,6 +2630,66 @@
         "merlot"
       ],
       "package_noun": "bottle"
+    },
+    {
+      "name": "stock cube",
+      "category": "canned",
+      "aisle": "Soup",
+      "tracking_mode": "discrete",
+      "base_unit": "count",
+      "grams_per_count": 10.0,
+      "package_qty": 8,
+      "package_unit": "count",
+      "shelf_life_days": 730,
+      "aliases": [
+        "stock cubes",
+        "bouillon cube",
+        "bouillon cubes",
+        "beef stock cube",
+        "chicken stock cube",
+        "vegetable stock cube",
+        "beef or chicken stock cube"
+      ],
+      "count_noun": "cube"
+    },
+    {
+      "name": "garam masala",
+      "category": "spice",
+      "aisle": "Spices",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.45,
+      "package_qty": 50,
+      "package_unit": "g",
+      "shelf_life_days": 1095,
+      "aliases": []
+    },
+    {
+      "name": "arborio rice",
+      "category": "grain",
+      "aisle": "Rice & Grains",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.85,
+      "package_qty": 907,
+      "package_unit": "g",
+      "shelf_life_days": 730,
+      "aliases": [
+        "risotto rice",
+        "carnaroli rice"
+      ]
+    },
+    {
+      "name": "fresh oregano",
+      "category": "produce",
+      "aisle": "Produce",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.1,
+      "package_qty": 20,
+      "package_unit": "g",
+      "shelf_life_days": 7,
+      "aliases": []
     }
   ]
 }

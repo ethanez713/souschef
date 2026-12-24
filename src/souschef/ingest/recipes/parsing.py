@@ -25,7 +25,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from souschef.config import REPO_ROOT
-from souschef.core.matching import IngredientMatcher, MatchResult
+from souschef.core.matching import IngredientMatcher, MatchMethod, MatchResult
+from souschef.core.units import normalize_unit
 
 # Lines that describe an amount without stating one.
 _VAGUE_MARKERS = (
@@ -56,6 +57,13 @@ _TRAILING_OPTIONAL = re.compile(r",\s*optional\s*$", re.IGNORECASE)
 _SPOON_LETTER = re.compile(r"^([\d\s./¼½¾⅓⅔⅛⅜⅝⅞–-]*[\d¼½¾⅓⅔⅛⅜⅝⅞])\s*([Tt])\.?(?=\s)")
 _SPOONS = {"T": "tbsp", "t": "tsp"}
 _ASIDE_SPACE = re.compile(r"[ \t]{2,}")
+
+
+# How the piece was butchered or raised, never which food it is.
+_BUTCHERY = re.compile(r"\b(?:bone[- ]in|skin[- ](?:on|off)|free[- ]range)\b,?", re.IGNORECASE)
+# The tagger reads "250g pack mushrooms" as 250 of a unit called "g packs".
+_PACK_AFTER_MEASURE = re.compile(r"\s+(?:packs?|packets?|bags?|tubs?|tins?|cans?|jars?)$")
+_FRESH = re.compile(r"\bfresh\b", re.IGNORECASE)
 
 
 @dataclass
@@ -92,7 +100,7 @@ def _unit_text(raw_unit: object) -> str:
         return ""
     if hasattr(raw_unit, "dimensionality"):
         return format(raw_unit, "~")
-    return str(raw_unit)
+    return _PACK_AFTER_MEASURE.sub("", str(raw_unit))
 
 
 def _is_metric(unit: str) -> bool:
@@ -153,6 +161,7 @@ def prepare_for_match(text: str) -> str:
     cleaned = _NOTE_ASIDE.sub(" ", text)
     cleaned = _PRICE_ASIDE.sub(" ", cleaned)
     cleaned = _TRAILING_OPTIONAL.sub("", cleaned)
+    cleaned = _BUTCHERY.sub(" ", cleaned)
     return _ASIDE_SPACE.sub(" ", cleaned).strip()
 
 
@@ -218,6 +227,18 @@ def parse_line(text: str) -> ParsedIngredient:
     )
 
 
+def _is_dried(result: MatchResult) -> bool:
+    return (result.name or "").startswith("dried ")
+
+
+def _match_tinned(unit: str | None, name: str, matcher: IngredientMatcher) -> MatchResult | None:
+    """The canned food, when a tin was asked for: "2 tins chopped tomatoes" is not fresh tomato."""
+    if normalize_unit(unit) != "can":
+        return None
+    tinned = matcher.match(f"canned {name}")
+    return tinned if tinned.is_auto else None
+
+
 def parse_and_match(text: str, matcher: IngredientMatcher) -> ParsedIngredient:
     """Parse a line and resolve it to a canonical ingredient."""
     raw = text.strip()
@@ -233,6 +254,9 @@ def parse_and_match(text: str, matcher: IngredientMatcher) -> ParsedIngredient:
         from_name = matcher.match(prepared_name)
         if from_name.confidence > result.confidence:
             result = from_name
+    result = _match_tinned(parsed.unit, prepared_name, matcher) or result
+    if _is_dried(result) and _FRESH.search(prepared) and "dried" not in prepared.lower():
+        result = MatchResult(None, None, 0.0, MatchMethod.NONE)
 
     parsed.match = result
     return parsed

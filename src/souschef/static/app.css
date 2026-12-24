@@ -500,10 +500,7 @@ a:focus-visible {
 .list-row.ingredient-row .list-row-sub { font-size: var(--fs-caption); }
 .list-row.ingredient-row .list-row-trail { align-self: flex-start; margin-top: 1px; }
 .list-row.cook-line { align-items: center; min-height: 48px; }
-.list-row.cook-line .list-row-title {
-  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  -webkit-line-clamp: 1;
-}
+.list-row.cook-line .list-row-title { display: block; overflow: visible; -webkit-line-clamp: none; }
 
 .list-row.plan-day {
   align-items: flex-start; padding-top: 5px; padding-bottom: 5px; gap: var(--sp-2);

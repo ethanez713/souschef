@@ -9,17 +9,37 @@ function formatAmount(value) {
 }
 
 var EIGHTHS = ["", "⅛", "¼", "⅜", "½", "⅝", "¾", "⅞"];
+var THIRDS = ["", "⅓", "⅔"];
 
-// Reads like the server's quantities: "1½ cups", "¼ oz", "2 onions".
-function kitchenText(amount, node) {
+function kitchenNumber(amount) {
   var whole = Math.floor(amount + 1e-9);
-  var eighths = Math.round((amount - whole) * 8);
-  if (eighths === 8) { whole += 1; eighths = 0; }
-  var number = Math.abs(amount - (whole + eighths / 8)) < 0.02
-    ? (whole || !eighths ? String(whole) : "") + EIGHTHS[eighths]
-    : formatAmount(amount);
+  var part = amount - whole;
+  for (var marks of [EIGHTHS, THIRDS]) {
+    var size = marks.length;
+    var step = Math.round(part * size);
+    if (step > 0 && step < size && Math.abs(part - step / size) < 0.01) return (whole || "") + marks[step];
+  }
+  return formatAmount(amount);
+}
+
+function kitchenText(amount, node) {
   var unit = node.getAttribute(amount > 1 ? "data-many" : "data-one") || "";
-  return (number + " " + unit).trim();
+  return (kitchenNumber(amount) + " " + unit).trim();
+}
+
+function scaleRecipeText(servings) {
+  var made = Number(document.querySelector("[data-cook]").getAttribute("data-recipe-servings"));
+  var scale = made > 0 ? servings / made : 1;
+  document.querySelectorAll("[data-lead]").forEach(function (node) {
+    node.textContent = kitchenNumber(Number(node.getAttribute("data-lead")) * scale);
+  });
+  document.querySelectorAll("[data-times]").forEach(function (node) {
+    node.hidden = scale === 1;
+    node.textContent = "× " + kitchenNumber(scale);
+  });
+  document.querySelectorAll("[data-proposed]").forEach(function (node) {
+    node.value = String(Number(node.getAttribute("data-per")) * servings);
+  });
 }
 
 function readState() {
@@ -41,6 +61,7 @@ function writeState(state, keep) {
   if (input) input.value = String(state.servings);
   var shown = document.querySelector("[data-servings]");
   if (shown) shown.textContent = String(state.servings);
+  scaleRecipeText(state.servings);
   state.lines.forEach(function (line) {
     var node = document.querySelector('[data-line="' + line.id + '"]');
     if (node) {
@@ -89,10 +110,10 @@ if (document.querySelector("[data-cook]")) {
     form.addEventListener("submit", function () {
       var state = readState();
       writeState(state);
+      // An untouched box is left out, so the pantry loses the exact amount and not the rounded one.
       state.lines.forEach(function (line) {
-        if (line.edited) return;
-        var proposed = form.querySelector('[data-proposed="' + line.id + '"]');
-        if (proposed) proposed.disabled = true;
+        var qty = form.querySelector('[data-qty="' + line.id + '"]');
+        if (qty && !line.edited) qty.disabled = true;
       });
     });
   }

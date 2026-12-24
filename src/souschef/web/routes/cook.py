@@ -14,7 +14,7 @@ from starlette.datastructures import FormData
 from souschef.config import local_today
 from souschef.core.cooking import record_cook, undo_cook
 from souschef.core.inventory import known_ingredient_ids, pantry_view, physical_of
-from souschef.core.recipes import recipe_requirements
+from souschef.core.recipes import recipe_requirements, split_leading_amount
 from souschef.core.units import (
     entry_unit,
     format_entry_amount,
@@ -74,6 +74,49 @@ def _open_plan_entry(db: Session, user_id: int, recipe_id: int, day: date) -> Me
     )
 
 
+@dataclass(frozen=True)
+class _CookLine:
+    """One recipe line in its own words, with the pantry row it draws on beside it."""
+
+    text: str
+    # The number that rescales with servings, split from the words after it.
+    lead: float | None
+    debit: dict | None
+    unmeasured: bool
+    untracked: bool
+
+    @property
+    def has_fixed_figures(self) -> bool:
+        return self.lead is None and any(character.isnumeric() for character in self.text)
+
+
+def _recipe_lines(
+    recipe: Recipe, debits: dict[int, dict], unmeasured: dict[int, CanonicalIngredient]
+) -> list[_CookLine]:
+    lines: list[_CookLine] = []
+    shown: set[int] = set()
+    for line in recipe.ingredients:
+        lead, text = split_leading_amount(line) or (None, line.raw_text)
+        food = line.ingredient_id
+        # Two lines of butter are one amount off the pantry, so it sits on the first.
+        first = food is not None and not line.is_ignored and food not in shown
+        if food is not None and first:
+            shown.add(food)
+        lines.append(
+            _CookLine(
+                text=text,
+                lead=lead,
+                debit=debits.get(food) if food is not None and first else None,
+                unmeasured=first and food in unmeasured,
+                untracked=not line.is_ignored
+                and food not in debits
+                and food not in unmeasured
+                and not (line.ingredient and line.ingredient.is_staple),
+            )
+        )
+    return lines
+
+
 def _cook_page(
     request: Request,
     db: Session,
@@ -91,25 +134,25 @@ def _cook_page(
     pantry = {v.ingredient.id: v for v in pantry_view(db, user.id)}
     known = known_ingredient_ids(db, user.id)
 
-    debits: list[dict] = []
-    by_id: dict[int, dict] = {}
-    # Never counted means no level to subtract from, so cooking leaves it alone.
-    uncounted: list[str] = []
+    scale = servings / recipe.servings if recipe.servings else 1.0
+    debits: dict[int, dict] = {}
+    unmeasured: dict[int, CanonicalIngredient] = {}
     for req in requirements.requirements:
-        if req.quantity <= 0 or req.is_staple:
+        # Never counted means no level to subtract from, so cooking leaves it alone.
+        if req.is_staple or req.ingredient.id not in known:
             continue
-        if req.ingredient.id not in known:
-            uncounted.append(req.raw_text)
+        if req.quantity <= 0:
+            unmeasured[req.ingredient.id] = req.ingredient
             continue
-        row = by_id.get(req.ingredient.id)
-        if row is None:
-            have = pantry[req.ingredient.id].quantity if req.ingredient.id in pantry else 0.0
-            row = {"ingredient": req.ingredient, "quantity": 0.0, "have": have}
-            by_id[req.ingredient.id] = row
-            debits.append(row)
+        have = pantry[req.ingredient.id].quantity if req.ingredient.id in pantry else 0.0
+        row = debits.setdefault(
+            req.ingredient.id, {"ingredient": req.ingredient, "quantity": 0.0, "have": have}
+        )
         row["quantity"] += req.quantity
-    for row in debits:
+    for row in debits.values():
         row["over"] = row["quantity"] > row["have"] + 1e-6
+    for measured_id in debits:
+        unmeasured.pop(measured_id, None)
 
     today = local_today()
     cooked_on = today
@@ -120,15 +163,17 @@ def _cook_page(
         "cook_preview.html",
         status_code=status_code,
         recipe=recipe,
-        debits=debits,
-        not_tracked=list(requirements.unmatched) + uncounted,
+        debits=list(debits.values()),
+        unmeasured=list(unmeasured.values()),
+        lines=_recipe_lines(recipe, debits, unmeasured),
+        scale=scale,
         servings=servings,
         entry=plan_entry,
         cook_dates=_cook_dates(today),
         cooked_on=cooked_on,
         today=today,
         error=error,
-        short_count=sum(1 for row in debits if row["over"]),
+        short_count=sum(1 for row in debits.values() if row["over"]),
         max_servings=MAX_SERVINGS,
     )
 
@@ -167,47 +212,52 @@ def _fields_by_ingredient(form: FormData, prefix: str) -> dict[int, str]:
     found: dict[int, str] = {}
     for key in form:
         ingredient_id = whole_number(key.removeprefix(prefix)) if key.startswith(prefix) else None
-        text = form_text(form, key)
-        if ingredient_id is not None and text:
-            found[ingredient_id] = text
+        if ingredient_id is not None:
+            found[ingredient_id] = form_text(form, key)
     return found
 
 
 def _posted_amounts(db: Session, form: FormData, system: str) -> _PostedAmounts | None:
     """What the cook says they used, or None when the form listed no amounts.
 
-    A cleared box debits nothing. The box shows one entry unit. ``proposed_*`` stays in
-    base units, so an edit is a posted number that is not that same unit's rounded amount.
+    ``proposed_*`` is the recipe's exact amount in base units, and ``qty_*`` is the box, which
+    shows it rounded for the kitchen. A box that was not sent, or still holds the rounded
+    figure, uses the exact one: debiting the figure on show turned half a tin into a whole
+    one. A cleared box debits nothing.
     """
-    if not any(key.startswith("qty_") for key in form):
-        return None
-    posted = _fields_by_ingredient(form, "qty_")
     proposed = _fields_by_ingredient(form, "proposed_")
+    posted = _fields_by_ingredient(form, "qty_")
+    if not proposed and not posted:
+        return None
     units = _fields_by_ingredient(form, "unit_")
     used: dict[int, float] = {}
     notes: dict[int, str] = {}
-    for ingredient_id, text in posted.items():
+    for ingredient_id in proposed.keys() | posted.keys():
         ingredient = db.get(CanonicalIngredient, ingredient_id)
-        if ingredient is None:
+        text = posted.get(ingredient_id)
+        if ingredient is None or text == "":
             continue
         try:
+            suggested = parse_amount(proposed[ingredient_id]) if proposed.get(ingredient_id) else 0
+            if text is None:
+                used[ingredient_id] = suggested
+                continue
             amount = parse_amount(text)
             if amount < 0:
                 raise CookFormError("Amount has to be zero or more.")
             unit = resolve_entry_unit(ingredient, system, units.get(ingredient_id))
             base = to_base(amount, unit, physical_of(ingredient))
-            suggested = (
-                parse_amount(proposed[ingredient_id]) if ingredient_id in proposed else None
-            )
         except ValueError as exc:
             raise CookFormError(f"{ingredient.name}: {exc}") from exc
-        used[ingredient_id] = base
-        if suggested is None:
-            continue
         typed = f"{amount:.6f}".rstrip("0").rstrip(".") or "0"
-        if typed != format_entry_amount(suggested, ingredient, system) or unit != entry_unit(
+        if not suggested:
+            used[ingredient_id] = base
+        elif typed == format_entry_amount(suggested, ingredient, system) and unit == entry_unit(
             ingredient, system, suggested
         ):
+            used[ingredient_id] = suggested
+        else:
+            used[ingredient_id] = base
             notes[ingredient_id] = f"cook adjust: proposed {suggested:g}, used {base:g}"
     return _PostedAmounts(used, notes)
 

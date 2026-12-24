@@ -910,7 +910,7 @@ def test_unmatched_fixture_leaves_at_most_four_lines_needing_naming(
     by_raw = {line.raw_text: line for line in recipe.ingredients}
     assert by_raw[lines[1]].ingredient.name == "ground beef"
     assert by_raw[lines[3]].ingredient.name == "table salt"
-    assert by_raw[lines[6]].ingredient.name == "beef stock"
+    assert by_raw[lines[6]].ingredient.name == "stock cube"
     assert by_raw[lines[8]].ingredient.name == "marjoram"
     assert by_raw[lines[9]].ingredient.name == "kidney beans"
     assert by_raw[lines[13]].ingredient.name == "Chinese cooking wine"

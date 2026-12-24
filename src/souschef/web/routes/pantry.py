@@ -102,8 +102,8 @@ def _search_pantry(views: list, q: str) -> list:
 def _group_pantry(views: list) -> tuple[dict[str, list], list, int]:
     """Fridge, freezer, pantry, then whatever is left. Staples collapse to a count.
 
-    Out is known stock at zero (a remainder under one base unit counts as zero
-    on screen). An ingredient touched only by cooking is unknown and is omitted.
+    Out is known stock at zero (crumbs under ``smallest_stock`` count as
+    zero on screen). An ingredient touched only by cooking is unknown and is omitted.
     """
     grouped: dict[str, list] = {name: [] for name in _SECTION_ORDER}
     staples = 0

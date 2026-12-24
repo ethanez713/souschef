@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
 import pytest
@@ -185,10 +186,9 @@ def test_uncounted_stock_is_listed_as_not_tracked_not_short(
 
     page = signed_in.get(f"/recipes/{recipe.id}/cook").text
 
-    tracked = page.split("Not tracked", 1)
-    assert len(tracked) == 2
-    assert "1 pound spaghetti" in tracked[1]
-    assert "heavy cream" in tracked[0]
+    spaghetti, cream_line = page.split("heavy cream", 1)
+    assert "not tracked" in spaghetti.split("pound spaghetti", 1)[1]
+    assert "not tracked" not in cream_line
     assert "short in your pantry" not in page
 
 
@@ -279,7 +279,7 @@ def test_marking_cooked_debits_the_pantry(
     assert seeded_session.get(Recipe, recipe.id).times_cooked == 1
 
 
-def test_cook_preview_omits_staples(
+def test_a_staple_is_on_the_cook_page_but_has_no_amount_to_change(
     signed_in: TestClient, seeded_session: Session, web_user: User
 ) -> None:
     recipe = save_imported_recipe(
@@ -295,9 +295,9 @@ def test_cook_preview_omits_staples(
     )
     seeded_session.commit()
 
-    page = signed_in.get(f"/recipes/{recipe.id}/cook")
-    assert "spaghetti" in page.text
-    assert "olive oil" not in page.text
+    page = signed_in.get(f"/recipes/{recipe.id}/cook").text
+    assert "tablespoons olive oil" in page
+    assert f"qty_{ing(seeded_session, 'olive oil').id}" not in page
 
 
 def test_cooking_never_debits_a_staple(
@@ -417,3 +417,103 @@ def test_cooking_remembers_the_servings_on_the_recipe_and_the_entry(
 
     page = signed_in.get(f"/recipes/{recipe.id}/cook").text
     assert f'name="proposed_{pasta.id}" value="300.0"' in page
+
+
+def _recipe_of(session: Session, user: User, lines: list[str], servings: int = 4) -> Recipe:
+    recipe = save_imported_recipe(
+        session,
+        user.id,
+        RawRecipe(title="Dinner", ingredients=lines, servings=servings, source_url=None),
+        source=RecipeSource.MANUAL,
+    )
+    session.commit()
+    return recipe
+
+
+def _stock(session: Session, user: User, name: str, amount: float) -> CanonicalIngredient:
+    food = ing(session, name)
+    record_event(session, user.id, food, reason=EventReason.PURCHASE, delta=amount)
+    session.commit()
+    return food
+
+
+def _boxes(page: str) -> dict[str, str]:
+    """What a browser would post from the cook form if nothing were touched."""
+    fields = re.findall(r"<input[^>]*>", page.split('id="cook-form"', 1)[1])
+    named = [
+        (re.search(r'name="([^"]+)"', tag), re.search(r'value="([^"]*)"', tag))
+        for tag in fields
+        if 'type="radio"' not in tag
+    ]
+    return {name[1]: value[1] if value else "" for name, value in named if name}
+
+
+@pytest.mark.parametrize(
+    ("food", "line", "stocked", "servings", "left"),
+    [
+        ("canned diced tomatoes", "1 can diced tomatoes", 2, 2, 1.5),
+        ("yellow onion", "1 yellow onion", 1, 2, 0.5),
+        ("ground beef", "1 kg ground beef", 2000, 4, 1000),
+    ],
+)
+def test_an_untouched_form_debits_the_recipe_and_not_the_rounded_box(
+    signed_in: TestClient,
+    seeded_session: Session,
+    web_user: User,
+    food: str,
+    line: str,
+    stocked: float,
+    servings: int,
+    left: float,
+) -> None:
+    item = _stock(seeded_session, web_user, food, stocked)
+    recipe = _recipe_of(seeded_session, web_user, [line])
+    page = signed_in.get(f"/recipes/{recipe.id}/cook?servings={servings}").text
+
+    signed_in.post(f"/recipes/{recipe.id}/cooked", data=_boxes(page))
+
+    assert _levels(seeded_session, web_user.id)[item.id][0] == pytest.approx(left)
+
+
+def test_half_an_item_is_still_in_the_pantry(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    _stock(seeded_session, web_user, "canned diced tomatoes", 0.5)
+    page = signed_in.get("/pantry").text
+    assert "½ can" in page or 'value="0.5"' in page
+    assert ">Out<" not in page
+
+
+def test_a_line_that_cannot_be_measured_is_asked_about_and_can_be_answered(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    ginger = _stock(seeded_session, web_user, "ginger", 100)
+    recipe = _recipe_of(seeded_session, web_user, ["2 knobs ginger"])
+
+    page = signed_in.get(f"/recipes/{recipe.id}/cook").text
+    assert "how much?" in page
+    untouched = _boxes(page)
+    assert untouched[f"qty_{ginger.id}"] == ""
+
+    signed_in.post(
+        f"/recipes/{recipe.id}/cooked",
+        data={**untouched, f"qty_{ginger.id}": "1", f"unit_{ginger.id}": "oz"},
+    )
+    left = _levels(seeded_session, web_user.id)[ginger.id][0]
+    assert left == pytest.approx(100 - 28.35, abs=0.1)
+
+
+def test_every_line_is_scaled_or_says_it_is_not(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = _recipe_of(
+        seeded_session,
+        web_user,
+        ["1 tablespoon garam masala", "8 ounces carrots (about 2 medium)", "salt to taste"],
+        servings=8,
+    )
+    page = signed_in.get(f"/recipes/{recipe.id}/cook?servings=4").text
+    assert re.search(r'data-lead="1\.0">½</span>\s*tablespoon garam masala', page)
+    carrots, salt = page.split("8 ounces carrots", 1)[1].split("salt to taste", 1)
+    assert "× ½" in carrots
+    assert "data-times" not in salt.split("</div>", 1)[0]

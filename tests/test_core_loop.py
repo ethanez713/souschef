@@ -1206,9 +1206,7 @@ def test_cook_preview_warns_names_untracked_lines_and_offers_the_past_week(
     assert page.status_code == 200
     assert "1 item is short in your pantry." in page.text
     assert "Using more than you have" not in page.text
-    assert "Not tracked" in page.text
-    assert "1 cup xyzzybroth" in page.text
-    assert "These lines aren’t in the pantry, so cooking doesn’t change them." in page.text
+    assert "not tracked" in page.text.split("cup xyzzybroth", 1)[1]
     assert 'role="radiogroup" aria-labelledby="cooked-on-label"' in page.text
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     assert f'value="{yesterday}" checked' in page.text

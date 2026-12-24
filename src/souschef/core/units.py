@@ -121,10 +121,14 @@ _UNIT_ALIASES = {
     "cloves": "clove",
     "slices": "slice",
     "cans": "can",
+    "tin": "can",
+    "tins": "can",
     "packages": "package",
     "bunches": "bunch",
     "heads": "head",
     "stalks": "stalk",
+    "stick": "stalk",
+    "sticks": "stalk",
     "sprigs": "sprig",
     "pieces": "piece",
 }
@@ -222,6 +226,8 @@ _PACK_LOOKUP.update({
     "jars": "jar",
     "bottles": "bottle",
     "cans": "can",
+    "tin": "can",
+    "tins": "can",
     "boxes": "box",
     "packs": "pack",
     "bunches": "bunch",
@@ -470,8 +476,29 @@ def _fraction(value: float, step_eighths: int, floor: bool = True) -> str:
     return f"{whole or ''}{_EIGHTHS[part]}" or "0"
 
 
+_THIRDS = {1: "⅓", 2: "⅔"}
+
+
+def kitchen_number(value: float) -> str:
+    """An amount as a cook writes it: 0.5 is ½, 1.3333 is 1⅓, and 337.5 stays a decimal."""
+    whole = math.floor(value + 1e-9)
+    part = value - whole
+    glyph = next(
+        (
+            mark
+            for size, marks in ((8, _EIGHTHS), (3, _THIRDS))
+            for step, mark in marks.items()
+            if step and abs(part - step / size) < 0.01
+        ),
+        None,
+    )
+    if glyph is None:
+        return _trim(value, 2)
+    return f"{whole or ''}{glyph}"
+
+
 def _plural_noun(noun: str, amount: float) -> str:
-    if abs(amount - 1) < 0.05:
+    if amount < 1.05:
         return noun
     word, _, last = noun.rpartition(" ")
     prefix = f"{word} " if word else ""
@@ -513,13 +540,26 @@ def _metric(value: float, small: str, large: str) -> str:
     return f"{value:.0f} {small}" if value >= 100 else f"{_trim(value)} {small}"
 
 
+def smallest_stock(base_unit: str) -> float:
+    """Below this, what is left is crumbs: a gram or a millilitre, or an eighth of one item."""
+    return 0.125 if dimension_of(base_unit) == Dimension.COUNT else 1.0
+
+
+def _rounded_count(amount: float) -> float:
+    """Quarters below ten, so half a tin is still half a tin; whole items above."""
+    if amount <= 0:
+        return 0.0
+    if amount >= 10:
+        return float(_nearest(amount))
+    return max(_nearest(amount * 4), 1) / 4
+
+
 def _format_count(amount: float, noun: str | None, name: str) -> str:
-    shown = round(amount) if abs(amount - round(amount)) < 0.05 else None
+    shown = _rounded_count(amount)
     label = noun or (name[:-1] if name.endswith("s") and not name.endswith("ss") else name)
-    if shown is not None and shown >= 12 and shown % 12 == 0 and noun and noun in name:
-        return f"{shown // 12} dozen"
-    text = str(shown) if shown is not None else _trim(amount)
-    return f"{text} {_plural_noun(label, amount)}"
+    if shown >= 12 and shown % 12 == 0 and noun and noun in name:
+        return f"{shown / 12:.0f} dozen"
+    return f"{_fraction(shown, 2)} {_plural_noun(label, shown)}"
 
 
 def format_quantity(
@@ -701,9 +741,7 @@ def _entry_measure(value: float, ingredient: object, system: str) -> tuple[str, 
     base = normalize_unit(getattr(ingredient, "base_unit", None))
     dimension = dimension_of(base)
     if dimension == Dimension.COUNT:
-        if value <= 0:
-            return BASE_COUNT, 0.0
-        return BASE_COUNT, float(max(_nearest(value), 1))
+        return BASE_COUNT, _rounded_count(value)
     if dimension == Dimension.MASS:
         grams = float(_ureg.Quantity(value, base).to("gram").magnitude)
         if system == "metric":
@@ -713,6 +751,12 @@ def _entry_measure(value: float, ingredient: object, system: str) -> tuple[str, 
     if system == "metric":
         return "milliliter", _round_metric(ml)
     return _us_volume_entry(ml)
+
+
+def exact_entry_amount(value: float, ingredient: object, system: str) -> float:
+    """A base-unit quantity in the unit ``entry_amount`` would label it with, unrounded."""
+    base = str(getattr(ingredient, "base_unit", BASE_COUNT))
+    return convert(float(value), base, _entry_measure(float(value), ingredient, system)[0])
 
 
 def entry_amount(value: float, ingredient: object, system: str) -> float:

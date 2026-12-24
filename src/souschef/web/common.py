@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from souschef import logconfig
 from souschef.config import local_today
 from souschef.core.inventory import PantryView
+from souschef.core.units import smallest_stock
 from souschef.models import MealPlanEntry, Recipe, ShoppingList, User
 from souschef.planning.shopping import build_shopping_list
 
@@ -25,7 +26,7 @@ def is_htmx(request: Request) -> bool:
 
 
 def on_hand(view: PantryView) -> bool:
-    return not view.is_staple and view.quantity >= 1
+    return not view.is_staple and view.quantity >= smallest_stock(view.ingredient.base_unit)
 
 
 def horizon() -> tuple[date, date]:

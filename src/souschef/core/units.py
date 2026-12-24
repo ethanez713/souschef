@@ -838,6 +838,7 @@ def _dimension_chips(base_unit: str, count_noun: str) -> list[str]:
 
 def add_unit_choices(ingredient: object, selected: str = "") -> list[UnitChip]:
     """Add-form chips. Preselect the package noun, else the count noun, else the base unit.
+    A pack of several starts at the count noun: people count cloves, not heads.
 
     The rest of the row is the count noun and that dimension's units: g, oz, lb
     or ml, cup, qt. A counted ingredient's row is its count noun.
@@ -847,9 +848,11 @@ def add_unit_choices(ingredient: object, selected: str = "") -> list[UnitChip]:
     base = (getattr(ingredient, "base_unit", None) or "").strip() or "count"
     # A known size without a container word still beats grams: "pack" is the generic word.
     generic = "pack" if not package_noun and _has_package_size(ingredient) else ""
-    preferred = package_noun or count_noun or generic or _base_chip(base, count_noun)
+    several = base == "count" and (getattr(ingredient, "package_qty", None) or 0) > 1
+    nouns = (count_noun, package_noun) if several else (package_noun, count_noun)
+    preferred = nouns[0] or nouns[1] or generic or _base_chip(base, count_noun)
     ordered: list[str] = []
-    for word in (preferred, count_noun, generic, *_dimension_chips(base, count_noun)):
+    for word in (preferred, *nouns, generic, *_dimension_chips(base, count_noun)):
         if word and word not in ordered:
             ordered.append(word)
     if not ordered:

@@ -577,7 +577,7 @@ def test_add_sheet_preselects_can_for_canned_tomatoes_and_clove_for_garlic(
     assert checked_unit(tomatoes) == "can"
     garlic = pantry_add_sheet(signed_in, "garlic")
     assert checked_unit(garlic) == "clove"
-    assert "1 pack = 12 cloves" in garlic
+    assert "1 head = 12 cloves" in garlic
 
     assert checked_unit(shop_add_sheet(signed_in, "canned tomatoes")) == "can"
     assert checked_unit(shop_add_sheet(signed_in, "garlic")) == "clove"
@@ -729,14 +729,14 @@ def test_one_audit_save_records_every_answer(
     seeded_session.commit()
 
     oil_set = signed_in.post(
-        f"/pantry/{oil.id}/check", data={"quantity": "80", "shown": "0"}
+        f"/pantry/{oil.id}/check", data={"quantity": "8", "shown": "0"}
     )
     eggs_set = signed_in.post(
         f"/pantry/{eggs.id}/check", data={"quantity": "5", "shown": "0"}
     )
     assert oil_set.status_code == eggs_set.status_code == 303
-    # 80 is cups for a US user; eggs stay a count. The ledger stores milliliters.
-    oil_ml = to_base(80, entry_unit(oil, "us"), physical_of(oil))
+    # 8 is cups for a US user; eggs stay a count. The ledger stores milliliters.
+    oil_ml = to_base(8, entry_unit(oil, "us"), physical_of(oil))
     assert pantry_row(seeded_session, web_user, "olive oil").quantity == pytest.approx(oil_ml)
     assert pantry_row(seeded_session, web_user, "eggs").quantity == 5
 

@@ -132,13 +132,15 @@
     var base = attr(root, "data-base-unit") || "count";
     var hasSize = attr(root, "data-package-qty") && attr(root, "data-package-unit");
     var generic = !packageNoun && hasSize ? "pack" : "";
-    var preferred = packageNoun || countNoun || generic || baseWord(base, countNoun);
+    var several = base === "count" && Number(attr(root, "data-package-qty")) > 1;
+    var nouns = several ? [countNoun, packageNoun] : [packageNoun, countNoun];
+    var preferred = nouns[0] || nouns[1] || generic || baseWord(base, countNoun);
     var words = [];
     function add(word) {
       if (word && words.indexOf(word) < 0) words.push(word);
     }
     add(preferred);
-    add(countNoun);
+    nouns.forEach(add);
     add(generic);
     dimensionWords(base, countNoun).forEach(add);
     return { words: words, selected: preferred };

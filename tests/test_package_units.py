@@ -9,6 +9,12 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import Session
+from tests.helpers import ing
+
+from souschef.models import ShoppingListItem
+from souschef.planning.shopping import listed_purchase, to_purchase_quantity
+from souschef.web.templating import purchase_qty_text
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "fetch_package_units.py"
 _spec = importlib.util.spec_from_file_location("fetch_package_units", _SCRIPT)
@@ -316,3 +322,26 @@ def test_search_url_is_the_us_product_search() -> None:
     ]
     assert off.USER_AGENT == "SousChef/0.1 (personal pantry app)"
     assert off.REQUESTS_PER_MINUTE == 10
+
+
+@pytest.mark.parametrize(
+    ("name", "short", "shown", "stocked"),
+    [
+        ("lemon", 0.5, "1 lemon", 1),
+        ("lemon", 5, "5 lemons", 5),
+        ("garlic", 3, "1 head", 12),
+        ("celery", 2, "1 bunch", 10),
+        ("tortillas", 6, "1 pack", 10),
+        ("eggs", 3, "1 dozen", 12),
+    ],
+)
+def test_the_list_names_what_is_picked_up(
+    seeded_session: Session, name: str, short: float, shown: str, stocked: float
+) -> None:
+    food = ing(seeded_session, name)
+    quantity, unit, _note = to_purchase_quantity(food, short)
+    line = ShoppingListItem(
+        ingredient=food, label=name, purchase_qty=quantity, purchase_unit=unit
+    )
+    assert shown in purchase_qty_text(line, system="us", show_alt=False)
+    assert listed_purchase(food, quantity, unit)[0] == stocked

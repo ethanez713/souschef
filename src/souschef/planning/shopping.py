@@ -50,6 +50,7 @@ from souschef.core.units import (
 from souschef.models import (
     CanonicalIngredient,
     EventReason,
+    IngredientCategory,
     MealPlanEntry,
     PantryItem,
     Recipe,
@@ -192,6 +193,15 @@ def add_restock_candidates(
     return needs
 
 
+def _sold_loose(ingredient: CanonicalIngredient) -> bool:
+    """Picked out one by one, like lemons. A bunch or a head has a package word instead."""
+    return (
+        ingredient.category == IngredientCategory.PRODUCE
+        and ingredient.base_unit == ingredient.package_unit == "count"
+        and not ingredient.package_noun
+    )
+
+
 def to_purchase_quantity(
     ingredient: CanonicalIngredient, shortfall: float
 ) -> tuple[float, str, str | None]:
@@ -216,6 +226,9 @@ def to_purchase_quantity(
     if package_base <= 0:
         return shortfall, ingredient.base_unit, None
 
+    if _sold_loose(ingredient):
+        return float(max(1, math.ceil(shortfall - 0.01))), "count", None
+
     # A need within 1% of a whole package is that package: a stored 946 ml carton
     # against a 946.35 ml conversion must not buy a second carton.
     packages = max(1, math.ceil(shortfall / package_base - 0.01))
@@ -231,6 +244,8 @@ def to_purchase_quantity(
 def _one_package(ingredient: CanonicalIngredient) -> tuple[float, str, str]:
     """One purchasable unit, when the recipe named the food but not the amount."""
     note = "amount wasn't on the recipe"
+    if _sold_loose(ingredient):
+        return 1.0, "count", note
     if ingredient.package_qty and ingredient.package_unit:
         return 1.0, PACKAGE_COUNT_UNIT, note
     return 1.0, ingredient.base_unit, note

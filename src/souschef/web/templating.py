@@ -181,7 +181,7 @@ def purchase_form_unit(item: object) -> str:
             return noun
         if _one_count_package(ingredient):
             return (ingredient.count_noun or "").strip()
-        return unit
+        return "pack" if ingredient.package_qty else unit
     if unit in {"", "count"}:
         noun = (getattr(ingredient, "count_noun", None) or "").strip()
         if noun:

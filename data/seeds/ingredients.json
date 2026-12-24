@@ -137,6 +137,7 @@
       "density_g_per_ml": 1.42,
       "package_qty": 340,
       "package_unit": "g",
+      "package_noun": "jar",
       "shelf_life_days": 3650,
       "aliases": [
         "raw honey",
@@ -168,6 +169,7 @@
       "density_g_per_ml": 1.4,
       "package_qty": 355,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 730,
       "aliases": [
         "blackstrap molasses"
@@ -247,6 +249,7 @@
       "density_g_per_ml": 0.879,
       "package_qty": 59,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1825,
       "is_staple": true,
       "aliases": [
@@ -319,6 +322,7 @@
       "density_g_per_ml": 0.92,
       "package_qty": 250,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 730,
       "aliases": [
         "toasted sesame oil"
@@ -333,6 +337,7 @@
       "density_g_per_ml": 0.92,
       "package_qty": 414,
       "package_unit": "g",
+      "package_noun": "jar",
       "shelf_life_days": 730,
       "aliases": [
         "virgin coconut oil"
@@ -362,6 +367,7 @@
       "density_g_per_ml": 1.01,
       "package_qty": 946,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1825,
       "is_staple": true,
       "aliases": [
@@ -378,6 +384,7 @@
       "density_g_per_ml": 1.01,
       "package_qty": 473,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1825,
       "aliases": [
         "acv",
@@ -426,6 +433,7 @@
       "density_g_per_ml": 1.01,
       "package_qty": 355,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1825,
       "aliases": []
     },
@@ -686,6 +694,7 @@
       "grams_per_count": 0.2,
       "package_qty": 30,
       "package_unit": "count",
+      "package_noun": "pack",
       "shelf_life_days": 1095,
       "is_staple": true,
       "aliases": [
@@ -852,6 +861,7 @@
       "grams_per_count": 15.0,
       "package_qty": 8,
       "package_unit": "count",
+      "package_noun": "bunch",
       "shelf_life_days": 10,
       "aliases": [
         "green onion",
@@ -871,6 +881,7 @@
       "grams_per_count": 3.0,
       "package_qty": 12,
       "package_unit": "count",
+      "package_noun": "head",
       "shelf_life_days": 60,
       "aliases": [
         "fresh garlic"
@@ -918,6 +929,7 @@
       "grams_per_count": 40.0,
       "package_qty": 10,
       "package_unit": "count",
+      "package_noun": "bunch",
       "shelf_life_days": 21,
       "aliases": [],
       "count_noun": "stalk"
@@ -1825,7 +1837,7 @@
         "parmigiano reggiano",
         "parmigiano"
       ],
-      "package_noun": "bottle",
+      "package_noun": "pack",
       "package_source": "Open Food Facts, median of 5 US products, 2026-10"
     },
     {
@@ -2028,6 +2040,7 @@
       "grams_per_count": 45.0,
       "package_qty": 10,
       "package_unit": "count",
+      "package_noun": "pack",
       "shelf_life_days": 21,
       "aliases": [
         "flour tortillas",
@@ -2305,6 +2318,7 @@
       "density_g_per_ml": 1.2,
       "package_qty": 200,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1095,
       "aliases": [
         "nam pla"
@@ -2319,6 +2333,7 @@
       "density_g_per_ml": 1.2,
       "package_qty": 500,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1095,
       "aliases": []
     },
@@ -2331,6 +2346,7 @@
       "density_g_per_ml": 0.99,
       "package_qty": 750,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 730,
       "aliases": [
         "mirin"
@@ -2398,6 +2414,7 @@
       "density_g_per_ml": 1.0,
       "package_qty": 148,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1095,
       "aliases": [
         "sriracha",
@@ -2415,6 +2432,7 @@
       "density_g_per_ml": 1.1,
       "package_qty": 296,
       "package_unit": "ml",
+      "package_noun": "bottle",
       "shelf_life_days": 1095,
       "aliases": [
         "worcestershire"
@@ -2464,6 +2482,7 @@
       "density_g_per_ml": 1.25,
       "package_qty": 340,
       "package_unit": "g",
+      "package_noun": "jar",
       "shelf_life_days": 365,
       "aliases": [
         "white miso",
@@ -2480,6 +2499,7 @@
       "density_g_per_ml": 1.05,
       "package_qty": 454,
       "package_unit": "g",
+      "package_noun": "jar",
       "shelf_life_days": 365,
       "aliases": [
         "sesame paste"
@@ -2640,6 +2660,7 @@
       "grams_per_count": 10.0,
       "package_qty": 8,
       "package_unit": "count",
+      "package_noun": "box",
       "shelf_life_days": 730,
       "aliases": [
         "stock cubes",

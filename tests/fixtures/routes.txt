@@ -7,7 +7,9 @@ GET /pick/ingredient
 GET /pick/recipe
 GET /plan
 GET /recipes
+GET /recipes/import
 GET /recipes/new
+GET /recipes/paste
 GET /recipes/{recipe_id}
 GET /recipes/{recipe_id}/cook
 GET /recipes/{recipe_id}/edit

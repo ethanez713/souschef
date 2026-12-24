@@ -376,6 +376,13 @@ def new_recipe_form(
     )
 
 
+@router.get("/recipes/import")
+@router.get("/recipes/paste")
+def reopened_import(_user: User = Depends(auth.current_user)) -> RedirectResponse:
+    """A preview reopened by its address is a GET. Send it back to the importer."""
+    return RedirectResponse("/recipes?import=1", status_code=303)
+
+
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail(
     request: Request,

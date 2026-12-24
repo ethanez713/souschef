@@ -72,3 +72,8 @@ def test_share_target_prefills_the_importer_with_the_whole_url(
 def test_share_target_without_a_url_falls_back(signed_in: TestClient) -> None:
     response = signed_in.get("/share", params={"text": "no link here"})
     assert response.headers["location"] == "/recipes"
+
+
+def test_reopening_a_preview_goes_back_to_the_importer(signed_in: TestClient) -> None:
+    for path in ("/recipes/paste", "/recipes/import"):
+        assert signed_in.get(path).headers["location"] == "/recipes?import=1"

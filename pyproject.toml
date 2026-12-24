@@ -74,7 +74,7 @@ extend-immutable-calls = [
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
-files = "src"
+files = ["src", "scripts"]
 
 [tool.vercel]
 entrypoint = "vercel_app:app"

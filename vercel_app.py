@@ -6,6 +6,8 @@ build. Python's own ``sys.pycache_prefix`` could read it, but would also stop th
 library from using its compiled files.
 """
 
+from __future__ import annotations
+
 import marshal
 import sys
 from importlib.machinery import (
@@ -18,6 +20,10 @@ from importlib.machinery import (
 from importlib.util import MAGIC_NUMBER
 from pathlib import Path
 from types import CodeType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from importlib.abc import PathEntryFinder
 
 ROOT = Path(__file__).resolve().parent
 BYTECODE = ROOT / "bytecode"
@@ -41,7 +47,7 @@ _find_in = FileFinder.path_hook(
 )
 
 
-def _bundled_files_only(folder: str) -> FileFinder:
+def _bundled_files_only(folder: str) -> PathEntryFinder:
     if not Path(folder).is_relative_to(ROOT):
         raise ImportError(folder)
     return _find_in(folder)

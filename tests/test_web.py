@@ -818,6 +818,7 @@ def test_security_headers_are_set(client: TestClient) -> None:
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    assert "img-src 'self' data:;" in headers["Content-Security-Policy"]
 
 
 def test_healthz(client: TestClient) -> None:

@@ -137,7 +137,7 @@ async def security_headers(request: Request, call_next):
     # Everything is served from our own origin; no CDNs, so this can be strict.
     response.headers.setdefault(
         "Content-Security-Policy",
-        "default-src 'self'; img-src 'self' https: data:; "
+        "default-src 'self'; img-src 'self' data:; "
         "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
         "form-action 'self'; frame-ancestors 'none'; base-uri 'self'",
     )

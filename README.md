@@ -134,8 +134,8 @@ pasta.
 ## Testing
 
 ```bash
-./venv/bin/python -m pytest tests/ -q        # fast: no network
-./venv/bin/python -m pytest tests/ -m slow   # large fixtures and recorded network cassettes
+./venv/bin/python -m pytest    # nothing in it reaches the network
+node --test tests/js/          # the offline list and the service worker
 ```
 
 The regression suite is built from failures found by running against real data. Several

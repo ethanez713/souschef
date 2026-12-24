@@ -100,8 +100,6 @@ main[data-offline] button[data-offline-locked] { white-space: normal; height: au
 .toolbar { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0 var(--sp-2); }
 .toolbar .field { flex: 1; margin: 0; min-width: 0; }
 .toolbar > .btn { flex: none; padding: 0 var(--sp-4); }
-.sechead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); }
-.sechead a { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--fs-body-sm); }
 .empty-line { margin: var(--sp-3) 0; }
 .empty-line p { margin: 0 0 var(--sp-2); }
 .meta, .muted { color: var(--text-muted); font-size: var(--fs-body-sm); line-height: var(--lh-body-sm); }
@@ -110,7 +108,6 @@ main[data-offline] button[data-offline-locked] { white-space: normal; height: au
 .stack { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
 .row > .stack { flex: 1; }
-.tight-gap { gap: var(--sp-2); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-5); }
 .spaced { margin-top: var(--sp-5); }
 .note { color: var(--text-muted); font-size: var(--fs-caption); margin-top: var(--sp-3); }
@@ -124,11 +121,7 @@ main[data-offline] button[data-offline-locked] { white-space: normal; height: au
   padding: var(--sp-4); margin-bottom: var(--sp-3); color: inherit; text-decoration: none;
 }
 .card.row { display: flex; }
-.card.tight { padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-2); }
 a.card:hover { background: var(--surface-hover); color: inherit; }
-.card.tint-jade { border-left: 2px solid var(--tint-jade); }
-.card.tint-orange { border-left: 2px solid var(--tint-orange); }
-.card.tint-grey { border-left: 2px solid var(--tint-grey); }
 .card.today { background: var(--surface-accent-soft); border-color: var(--orange-200); }
 .tonight { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); margin-top: var(--sp-4); }
 .tonight .tonight-label { margin: 0; }
@@ -146,19 +139,6 @@ a.tonight-title:hover { color: var(--text-heading); }
 .tonight-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .tonight .list-row-title a,
 .cooked-check .list-row-title a { display: inline-flex; align-items: center; min-height: 44px; }
-
-/* Swipeable recipe rows: bleed to the screen edge so a half card peeks. */
-.carousel {
-  display: flex; gap: var(--sp-3); overflow-x: auto; scroll-snap-type: x mandatory;
-  margin: 0 calc(-1 * var(--sp-5)); padding: 0 var(--sp-5) var(--sp-2); -webkit-overflow-scrolling: touch;
-}
-.carousel > .card {
-  flex: 0 0 78%; max-width: 300px; margin-bottom: 0; scroll-snap-align: start;
-  display: flex; flex-direction: column; justify-content: space-between; gap: var(--sp-4); min-height: 96px;
-}
-.carousel > .card:only-child { flex: 1 1 auto; max-width: none; }
-.carousel > .card .badge { align-self: flex-start; }
-@media (min-width: 720px) { .carousel > .card { flex-basis: 240px; } }
 
 /* ---------- controls ---------- */
 
@@ -190,7 +170,6 @@ button.link { min-height: 44px; padding: 0 var(--sp-2); background: none; border
 .iconbtn.bare { background: transparent; border-color: transparent; box-shadow: none; }
 .iconbtn.bare:hover { background: var(--surface-hover); color: var(--text-heading); }
 .iconbtn.small { width: 44px; }
-
 
 input, select, textarea {
   width: 100%; min-height: 44px; padding: 0 var(--sp-4);
@@ -250,8 +229,6 @@ details.plan .daychips { margin-top: var(--sp-2); }
 }
 .badge.good { background: var(--success-soft); color: var(--jade-600); }
 .badge.warn { background: var(--warning-soft); color: var(--amber-600); }
-.badge.info { background: var(--info-soft); color: var(--azure-600); }
-.badge.accent { background: var(--orange-100); color: var(--orange-700); }
 .badge.bad { background: var(--danger); color: var(--on-danger); }
 
 /* The confidence bubble: red ? for low, amber ~ for medium, nothing when trusted.
@@ -329,7 +306,6 @@ dialog.sheet.sheet-stay[open] {
 .daychips input { position: absolute; opacity: 0; pointer-events: none; }
 .daychips label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .daychips label:has(input:focus-visible) { box-shadow: var(--ring-focus); }
-.daychips .today-mark { font-size: var(--fs-annotation); letter-spacing: var(--tr-annotation); text-transform: uppercase; margin-left: 4px; }
 .add-package {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2);
   margin: var(--sp-2) 0 var(--sp-3);
@@ -341,8 +317,6 @@ dialog.sheet.sheet-stay[open] {
 .entry > :first-child { flex: 1; min-width: 0; }
 .entry .btns { display: flex; align-items: center; gap: var(--sp-1); }
 .servings input { width: 4rem; min-height: 44px; padding: 0 var(--sp-2); text-align: center; }
-.daylabel { font-variant-numeric: tabular-nums; font-size: var(--fs-caption); font-weight: var(--fw-medium); color: var(--text-heading); }
-.daylabel .rel { font-family: var(--font-ui); color: var(--text-accent); margin-left: var(--sp-2); font-weight: var(--fw-semibold); }
 
 /* ---------- shopping ---------- */
 
@@ -438,9 +412,6 @@ button.notice:active { background: var(--warning-soft); color: var(--text-body);
 .name-step .picker { margin-bottom: var(--sp-2); }
 table { border-collapse: collapse; }
 td { padding: var(--sp-2) 0; border-top: 1px solid var(--border-subtle); vertical-align: middle; }
-
-.auth { max-width: 400px; margin: var(--sp-9) auto 0; }
-.auth h1 { font-size: var(--fs-display-2); line-height: var(--lh-display-2); letter-spacing: var(--tr-display-2); margin-bottom: var(--sp-5); }
 .htmx-request { opacity: 0.7; transition: opacity var(--dur-2) var(--ease-out); }
 
 /* ---------- focus, skip, wide layout, print ---------- */
@@ -467,14 +438,6 @@ a:focus-visible {
 
 /* Phone tab bar stays five items. Settings joins the sidebar only. */
 .tabbar a.nav-extra { display: none; }
-
-details.inline-fix { margin-top: var(--sp-2); }
-details.inline-fix > summary {
-  display: inline-flex; align-items: center; min-height: 44px; width: auto;
-  font-size: var(--fs-caption); font-weight: var(--fw-medium); color: var(--text-link);
-}
-details.inline-fix > summary::after { content: none; }
-details.inline-fix .controls,
 .recipe-body form.controls { margin-top: var(--sp-3); }
 
 @media (min-width: 1200px) {
@@ -508,11 +471,6 @@ details.inline-fix .controls,
   .shop-item .tick::before { width: 12px; height: 12px; }
   details.basket > * { display: block !important; }
 }
-
-.grid-2 { display: grid; gap: var(--sp-2); align-items: start; }
-.grid-2 > .card { margin-bottom: 0; }
-@media (min-width: 480px) { .grid-2 { grid-template-columns: 1fr 1fr; } }
-
 
 /* ---------- components: rows, group headers, sheets, toasts, sticky bar ---------- */
 

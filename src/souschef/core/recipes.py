@@ -68,10 +68,6 @@ class RequirementSet:
             totals[req.ingredient.id] = totals.get(req.ingredient.id, 0.0) + req.quantity
         return totals
 
-    @property
-    def needs_review(self) -> bool:
-        return bool(self.unmatched or self.unconvertible)
-
 
 def repair_stored_text(session: Session, recipe: Recipe) -> None:
     """Decode HTML entities already saved on a recipe.

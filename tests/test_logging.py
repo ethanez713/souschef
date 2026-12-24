@@ -35,7 +35,6 @@ def _app_logging_installed() -> None:
     ("raw", "must_not_contain"),
     [
         ("Cookie: NYT-S=abc123secretvalue; other=1", "abc123secretvalue"),
-        ("souschef_session=eyJhbGciOi.signature.here", "eyJhbGciOi.signature.here"),
         ('{"api_key": "sk-live-9f8e7d6c"}', "sk-live-9f8e7d6c"),
         ("password=hunter2hunter2", "hunter2hunter2"),
         ("token: ghp_abcdefghijklmnop", "ghp_abcdefghijklmnop"),

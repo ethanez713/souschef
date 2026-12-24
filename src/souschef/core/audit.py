@@ -68,15 +68,6 @@ class AuditCandidate:
         """
         return self.low < self.threshold < self.high
 
-    @property
-    def prompt(self) -> str:
-        """What to actually ask, phrased as the physical check to perform."""
-        name = self.ingredient.name
-        if self.required > 0:
-            unit = self.ingredient.base_unit
-            return f"How much {name} do you have? (need about {self.required:.0f} {unit})"
-        return f"Roughly how much {name} is left?"
-
 
 def _probability_wrong(candidate_low: float, candidate_high: float, required: float) -> float:
     """Fraction of the plausible range that sits on the wrong side of the decision.

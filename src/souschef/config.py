@@ -22,8 +22,6 @@ from sqlalchemy import URL, make_url
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-SECRET_FIELDS = ("session_secret", "secret_key", "spoonacular_key")
-
 
 def _default_config_dir() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
@@ -67,9 +65,8 @@ class Settings(BaseSettings):
     # Hostnames answered besides loopback and *.ts.net, comma separated.
     allowed_hosts: str = ""
 
-    # Blocks every outbound third-party call (NYT, Spoonacular).
-    # Off by default now that this is an app someone runs deliberately; the
-    # test suite turns it on so a test can never hit a real service.
+    # Blocks every outbound third-party call. The test suite turns it on so a test can never
+    # hit a real service.
     no_external: bool = False
     debug: bool = False
     log_level: str = "INFO"
@@ -84,12 +81,7 @@ class Settings(BaseSettings):
     # Max items the pre-shop audit will ever ask you to physically check.
     audit_max_items: int = 10
 
-    # Loaded when a config file or the environment still holds one. Nothing requires it.
-    session_secret: str = Field(default="", repr=False)
     secret_key: str = Field(default="", repr=False)  # AES-GCM key for stored creds
-
-    spoonacular_key: str = Field(default="", repr=False)
-    spoonacular_daily_budget: int = 140  # free tier is ~150/day; leave headroom
 
     @field_validator("data_dir", "config_dir", mode="after")
     @classmethod
@@ -99,11 +91,10 @@ class Settings(BaseSettings):
     def model_post_init(self, _ctx: object) -> None:
         if self.db_path == Path():
             object.__setattr__(self, "db_path", self.data_dir / "souschef.db")
-        for key in SECRET_FIELDS:
-            if not getattr(self, key):
-                found = _read_secret(f"SOUSCHEF_{key.upper()}", self.config_dir)
-                if found:
-                    object.__setattr__(self, key, found)
+        if not self.secret_key:
+            object.__setattr__(
+                self, "secret_key", _read_secret("SOUSCHEF_SECRET_KEY", self.config_dir) or ""
+            )
 
     @property
     def sqlalchemy_url(self) -> URL:
@@ -125,16 +116,6 @@ class Settings(BaseSettings):
     @property
     def allowed_host_names(self) -> frozenset[str]:
         return frozenset(h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip())
-
-    def require(self, field: str) -> str:
-        """Fetch a secret, failing loudly rather than silently degrading."""
-        value = getattr(self, field, "")
-        if not value:
-            raise RuntimeError(
-                f"{field} is not configured. Set SOUSCHEF_{field.upper()}, "
-                f"SOUSCHEF_{field.upper()}_FILE, or put it in {self.config_dir / field}."
-            )
-        return value
 
 
 @lru_cache

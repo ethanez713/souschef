@@ -30,7 +30,6 @@ REQUEST_ID: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", d
 _SENSITIVE_PATTERNS = [
     re.compile(r"(postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:)[^@\s]+", re.IGNORECASE),
     re.compile(r"(NYT-S=)[^\s;\"']+", re.IGNORECASE),
-    re.compile(r"(souschef_session=)[^\s;\"']+", re.IGNORECASE),
     re.compile(r"((?:api[_-]?key|token|secret|password|cookie)[\"']?\s*[:=]\s*[\"']?)[^\s,;\"'}]+",
                re.IGNORECASE),
     re.compile(r"(Authorization:\s*\w+\s+)\S+", re.IGNORECASE),
@@ -130,5 +129,3 @@ def log_startup(settings: Any) -> None:
 
     if not settings.secret_key:
         logger.warning("SOUSCHEF_SECRET_KEY is not set: stored credentials cannot be decrypted")
-    if not settings.spoonacular_key:
-        logger.info("  spoonacular    : no key, recipe discovery disabled")

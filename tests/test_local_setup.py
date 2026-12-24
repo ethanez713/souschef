@@ -20,7 +20,6 @@ def install(tmp_path, monkeypatch) -> Iterator[Settings]:  # noqa: ANN001
     monkeypatch.setenv("SOUSCHEF_DATABASE_URL", "")
     monkeypatch.setenv("SOUSCHEF_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SOUSCHEF_CONFIG_DIR", str(tmp_path / "config"))
-    monkeypatch.delenv("SOUSCHEF_SESSION_SECRET", raising=False)
     monkeypatch.delenv("SOUSCHEF_SECRET_KEY", raising=False)
     config_module.get_settings.cache_clear()
     storage_module.reset_storage()
@@ -35,7 +34,6 @@ def test_first_run_generates_its_own_keys(install: Settings) -> None:
     assert len(install.secret_key) == 64  # 32 bytes hex, what AES-GCM wants
     assert (install.config_dir / "secret_key").stat().st_mode & 0o777 == 0o600
     assert install.config_dir.stat().st_mode & 0o777 == 0o700
-    assert not (install.config_dir / "session_secret").exists()
 
 
 def test_keys_survive_a_restart(install: Settings) -> None:
@@ -47,33 +45,15 @@ def test_keys_survive_a_restart(install: Settings) -> None:
     assert ensure_local_secrets() == []
 
 
-def test_an_existing_session_secret_file_still_loads(install: Settings) -> None:
-    path = install.config_dir / "session_secret"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("already-there\n", encoding="utf-8")
+def test_a_key_from_the_environment_is_used_and_not_written(
+    install: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOUSCHEF_SECRET_KEY", "ab" * 32)
     config_module.get_settings.cache_clear()
-    try:
-        loaded = Settings()
-        assert loaded.session_secret == "already-there"
-        assert ensure_local_secrets() == ["secret_key"]
-        assert loaded.session_secret == "already-there"
-    finally:
-        config_module.get_settings.cache_clear()
 
-
-def test_environment_wins_over_generated_keys(tmp_path, monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setenv("SOUSCHEF_DATABASE_URL", "")
-    monkeypatch.setenv("SOUSCHEF_CONFIG_DIR", str(tmp_path / "config"))
-    monkeypatch.setenv("SOUSCHEF_SESSION_SECRET", "from-the-environment")
-    monkeypatch.delenv("SOUSCHEF_SECRET_KEY", raising=False)
-    config_module.get_settings.cache_clear()
-    try:
-        settings = config_module.get_settings()
-        assert ensure_local_secrets() == ["secret_key"]
-        assert settings.session_secret == "from-the-environment"
-        assert not (settings.config_dir / "session_secret").exists()
-    finally:
-        config_module.get_settings.cache_clear()
+    assert ensure_local_secrets() == []
+    assert config_module.get_settings().secret_key == "ab" * 32
+    assert not (install.config_dir / "secret_key").exists()
 
 
 def _seed_database(install: Settings, note: str) -> None:

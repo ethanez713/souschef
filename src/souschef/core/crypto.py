@@ -83,10 +83,3 @@ def decrypt(blob: bytes) -> str:
             "Could not decrypt stored credential: wrong key, or the value was tampered with. "
             "If the key was rotated, re-enter the credential."
         ) from exc
-
-
-def generate_key() -> str:
-    """A fresh key, hex-encoded. Used by the setup command."""
-    import secrets
-
-    return secrets.token_hex(KEY_BYTES)

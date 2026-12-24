@@ -70,13 +70,6 @@ class ParsedIngredient:
     parse_confidence: float
     match: MatchResult | None = None
 
-    @property
-    def needs_review(self) -> bool:
-        """True when a human should look before this is trusted."""
-        if self.match is None or not self.match.is_match:
-            return True
-        return not self.match.is_auto
-
 
 def _is_vague(text: str) -> bool:
     lowered = text.lower()

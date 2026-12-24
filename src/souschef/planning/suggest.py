@@ -73,11 +73,6 @@ class MissingIngredient:
     def certainty(self) -> float:
         return self.low / self.high if self.high > 0 else 1.0
 
-    @property
-    def is_uncertain(self) -> bool:
-        """We may well have it; the level is just too stale to rely on."""
-        return self.certainty < 0.6 and self.have > 0
-
 
 @dataclass
 class Suggestion:

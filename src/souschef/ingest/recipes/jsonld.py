@@ -40,7 +40,6 @@ class RawRecipe:
     author: str | None = None
     description: str | None = None
     source_url: str | None = None
-    external_id: str | None = None
 
     def __post_init__(self) -> None:
         # "Makes 250" is a yield, not a head count, and neither number is worth a

@@ -25,7 +25,6 @@ from souschef.core.belief import OBSERVATIONS, Belief, BeliefEvent, aware, drift
 from souschef.core.units import (
     IngredientPhysical,
     InputUnitError,
-    UnitConversionError,
     base_unit_for,
     canonical_unit,
     count_factors_for,
@@ -139,25 +138,6 @@ class PantryView:
     @property
     def is_staple(self) -> bool:
         return self.ingredient.is_staple
-
-    @property
-    def is_out(self) -> bool:
-        return self.quantity <= 0
-
-    @property
-    def packages_remaining(self) -> float | None:
-        """Level expressed in purchasable packages, which is how people think."""
-        if not self.ingredient.package_qty:
-            return None
-        try:
-            pkg_base = to_base(
-                self.ingredient.package_qty,
-                self.ingredient.package_unit,
-                physical_of(self.ingredient),
-            )
-        except UnitConversionError:
-            return None
-        return self.quantity / pkg_base if pkg_base else None
 
 
 def get_or_create_item(

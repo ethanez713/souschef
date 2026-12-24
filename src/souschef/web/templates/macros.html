@@ -61,13 +61,6 @@
 {% endif %}
 {%- endmacro %}
 
-{# One recipe suggestion as a hairline row: title and a readiness chip. #}
-{% macro suggestion_card(s) %}
-{% set chip_text = readiness_chip(s) %}
-{% set chip %}<span class="badge {{ 'good' if chip_text == 'Ready' else 'warn' }}">{{ chip_text }}</span>{% endset %}
-{{ row(s.recipe.title, trail=chip, href='/recipes/' ~ s.recipe.id) }}
-{% endmacro %}
-
 {# Name, a second line, and one amount box. `shown` is the prefill string the route
    compares, so it has to be the same text as the input. `next` returns there
    instead of swapping the pantry list. `mark` follows the name on its line.

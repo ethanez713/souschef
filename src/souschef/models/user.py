@@ -13,8 +13,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from souschef.models.base import Base, TimestampMixin
 
-INVITE_CODE_BYTES = 24
-
 
 class User(Base, TimestampMixin):
     __tablename__ = "app_user"

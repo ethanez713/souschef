@@ -439,63 +439,6 @@ _ML_PER_FLUID_OUNCE = 29.5735
 _OUNCES_PER_POUND = 16
 
 
-def _us_number(value: float) -> str:
-    return f"{value:.0f}" if value >= 100 else f"{value:.1f}".removesuffix(".0")
-
-
-def us_equivalent(quantity: float, unit: str) -> str | None:
-    """Ounces, pounds or fluid ounces for a metric weight or volume; None otherwise.
-
-    American packages are labelled in these, so a list line shows both.
-    """
-    normalized = normalize_unit(unit)
-    if normalized in ("kilogram", "liter"):
-        quantity, normalized = quantity * 1000, "gram" if normalized == "kilogram" else "milliliter"
-    if normalized == "gram":
-        ounces = quantity / _GRAMS_PER_OUNCE
-        if ounces >= 2 * _OUNCES_PER_POUND:
-            return f"{_us_number(ounces / _OUNCES_PER_POUND)} lb"
-        return f"{_us_number(ounces)} oz"
-    if normalized == "milliliter":
-        return f"{_us_number(quantity / _ML_PER_FLUID_OUNCE)} fl oz"
-    return None
-
-
-def humanize(quantity: float, unit: str, *, us: bool = False) -> str:
-    """Render a quantity the way a person would write it on a list.
-
-    With ``us``, a metric weight or volume also carries its ounce equivalent.
-    """
-    text = _humanize(quantity, unit)
-    equivalent = us_equivalent(quantity, unit) if us else None
-    return f"{text} ({equivalent})" if equivalent else text
-
-
-def _humanize(quantity: float, unit: str) -> str:
-    normalized = normalize_unit(unit)
-
-    if normalized == BASE_COUNT or dimension_of(normalized) == Dimension.COUNT:
-        rounded = round(quantity)
-        if abs(quantity - rounded) < 0.05:
-            return str(int(rounded))
-        return f"{quantity:.1f}"
-
-    # Promote to the larger unit once the number gets unwieldy.
-    if normalized == "gram" and quantity >= 1000:
-        return f"{quantity / 1000:.2f} kg".replace(".00 ", " ")
-    if normalized == "milliliter" and quantity >= 1000:
-        return f"{quantity / 1000:.2f} L".replace(".00 ", " ")
-
-    display = {"gram": "g", "milliliter": "ml", "kilogram": "kg", "liter": "L",
-               "ounce": "oz", "pound": "lb", "fluid_ounce": "fl oz"}.get(normalized, normalized)
-
-    if quantity >= 100:
-        return f"{quantity:.0f} {display}"
-    if abs(quantity - round(quantity)) < 0.05:
-        return f"{int(round(quantity))} {display}"
-    return f"{quantity:.1f} {display}"
-
-
 _US_TSP_ML = 4.92892
 _US_TBSP_ML = 14.7868
 _US_CUP_ML = 236.588

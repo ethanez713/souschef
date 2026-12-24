@@ -862,18 +862,3 @@ def unnamed_recipe_lines(
             seen.add(key)
             lines.append((entry.recipe.id, entry.recipe.title, text))
     return lines
-
-
-def requirements_for_audit(
-    session: Session, user_id: int, covers_from: date, covers_to: date
-) -> dict[int, float]:
-    """Plan requirements in the shape the audit engine expects.
-
-    Deliberately includes items the pantry may already cover: the audit's job is
-    to decide which *beliefs* to verify, and an item we think we have plenty of
-    is exactly the kind of belief that can be wrong.
-    """
-    needs = collect_requirements(
-        session, _planned_entries(session, user_id, covers_from, covers_to)
-    )
-    return {ingredient_id: line.needed for ingredient_id, line in needs.items()}

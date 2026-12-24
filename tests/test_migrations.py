@@ -421,3 +421,21 @@ def test_downgrade_recreates_empty_receipt_tables(
     assert receipt_rows == 0
     assert line_rows == 0
     assert restored == before
+
+
+def test_the_migrations_and_the_models_describe_the_same_tables(tmp_path: Path) -> None:
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    from sqlalchemy import make_url
+
+    from souschef.models import Base
+    from souschef.schema import upgrade_schema
+
+    url = make_url(f"sqlite+pysqlite:///{tmp_path / 'kitchen.db'}")
+    upgrade_schema(url)
+    engine = create_engine(url)
+    with engine.connect() as connection:
+        context = MigrationContext.configure(connection, opts={"compare_type": False})
+        differences = compare_metadata(context, Base.metadata)
+    engine.dispose()
+    assert differences == []

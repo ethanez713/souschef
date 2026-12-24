@@ -135,7 +135,9 @@ def test_warnings_during_a_request_share_its_id(
         response = signed_in.get("/recipes/999999")
 
     request_id = response.headers["X-Request-ID"]
-    warning = next(r for r in caplog.records if "404" in r.getMessage())
+    warning = next(
+        r for r in caplog.records if r.name == "souschef.web" and "404" in r.getMessage()
+    )
     assert warning.request_id == request_id
 
 

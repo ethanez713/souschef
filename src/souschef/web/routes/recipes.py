@@ -360,7 +360,7 @@ def _recipe_page(
         toast_message=toast_message,
         today=today,
         days=[today + timedelta(days=offset) for offset in range(PLAN_DAYS)],
-        cook_servings=default_servings(recipe),
+        cook_servings=default_servings(db, recipe),
         max_servings=MAX_SERVINGS,
         max_notes=_MAX_NOTES,
         live_cook=live_cook,

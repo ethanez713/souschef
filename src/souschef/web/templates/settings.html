@@ -20,6 +20,18 @@
     </form>
   </div>
 
+  {{ group_header('Household') }}
+  <form method="post" action="/settings/household" class="card">
+    <div class="controls">
+      <div class="field">
+        <label for="people">People you cook for</label>
+        <input id="people" name="people" class="num" type="number" inputmode="numeric" min="1" max="{{ max_servings }}" value="{{ household or '' }}" placeholder="Not set">
+      </div>
+      <button type="submit">Save</button>
+    </div>
+    <p class="note">A recipe starts at this many servings. Once you cook or plan it for another number, it starts there.</p>
+  </form>
+
   {{ group_header('Units') }}
   <div class="card">
     <form method="post" action="/settings/units" id="units-form">

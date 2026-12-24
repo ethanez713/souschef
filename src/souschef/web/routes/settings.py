@@ -11,10 +11,12 @@ from souschef.config import get_settings, local_today
 from souschef.core.catalog import create_ingredient, find_ingredient
 from souschef.core.crypto import encrypt
 from souschef.db import get_db
-from souschef.models import CanonicalIngredient, StoredCredential, User
+from souschef.models import AppSetting, CanonicalIngredient, StoredCredential, User
+from souschef.models.recipe import MAX_SERVINGS
 from souschef.models.settings import CredentialKind
 from souschef.web import auth
-from souschef.web.common import sync_shopping
+from souschef.web.common import HOUSEHOLD_SIZE, household_size, sync_shopping
+from souschef.web.forms import whole_number
 from souschef.web.templating import THEME_COOKIE, THEMES, render
 
 router = APIRouter()
@@ -50,6 +52,8 @@ def _settings_page(
         nyt_credential=_nyt_credential(db, user),
         settings=get_settings(),
         staples=staples,
+        household=household_size(db),
+        max_servings=MAX_SERVINGS,
         error=error,
     )
 
@@ -87,6 +91,23 @@ def set_units(
         user.unit_system = unit_system
     user.show_alt_units = show_alt_units in ("on", "true", "1")
     db.flush()
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/household")
+def set_household(
+    request: Request,
+    people: str = Form(""),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    count = whole_number(people)
+    if people.strip() and (count is None or not 1 <= count <= MAX_SERVINGS):
+        return _settings_page(
+            request, db, user, status_code=400,
+            error=f"People is a whole number from 1 to {MAX_SERVINGS}, or blank.",
+        )
+    db.merge(AppSetting(key=HOUSEHOLD_SIZE, value=str(count) if count else None))
     return RedirectResponse("/settings", status_code=303)
 
 

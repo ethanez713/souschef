@@ -11,12 +11,15 @@ from souschef import logconfig
 from souschef.config import local_today
 from souschef.core.inventory import PantryView
 from souschef.core.units import smallest_stock
-from souschef.models import MealPlanEntry, Recipe, ShoppingList, User
+from souschef.models import AppSetting, MealPlanEntry, Recipe, ShoppingList, User
 from souschef.planning.shopping import build_shopping_list
+from souschef.web.forms import whole_number
 
 PLAN_DAYS = 10
 # Uncooked meals stay visible this long, and a cook can be logged back this far.
 PAST_DAYS = 7
+# The ``AppSetting`` key. There is one kitchen, so it is not a column on the account.
+HOUSEHOLD_SIZE = "household_size"
 
 log = logconfig.get_logger("souschef.web")
 
@@ -63,5 +66,11 @@ def request_hostname(request: Request) -> str:
     return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
 
 
-def default_servings(recipe: Recipe) -> int:
-    return recipe.last_servings or recipe.servings or 4
+def household_size(db: Session) -> int | None:
+    setting = db.get(AppSetting, HOUSEHOLD_SIZE)
+    return whole_number(setting.value) if setting is not None and setting.value else None
+
+
+def default_servings(db: Session, recipe: Recipe) -> int:
+    """Where a new plan or cook starts: this recipe's last batch, else the household."""
+    return recipe.last_servings or household_size(db) or recipe.servings or 4

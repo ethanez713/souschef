@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
@@ -23,10 +24,12 @@ from souschef.models import (
     EventReason,
     MealPlanEntry,
     MealSlot,
+    Recipe,
     RecipeSource,
     StoredCredential,
     User,
 )
+from souschef.web.common import household_size
 
 
 def test_nyt_cookie_is_stored_encrypted(
@@ -150,3 +153,38 @@ def test_pages_follow_the_signed_in_unit_system(
     assert "1 box" in shopping
     assert "needs 454 g" in shopping
     assert "needs 454 g" not in outside_sheets(shopping)
+
+
+def test_a_new_plan_starts_at_the_household_size_until_the_recipe_has_its_own(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    dahl = Recipe(user_id=web_user.id, title="Dahl", source=RecipeSource.MANUAL, servings=8)
+    seeded_session.add(dahl)
+    seeded_session.commit()
+    page = f"/recipes/{dahl.id}"
+    starts_at = re.compile(r'data-servings="50">.*?<span class="num">(\d+)</span>', re.S)
+
+    def shown() -> str:
+        return starts_at.search(signed_in.get(page).text).group(1)
+
+    assert shown() == "8"
+    signed_in.post("/settings/household", data={"people": "2"})
+    assert input_value(signed_in.get("/settings").text, "people") == "2"
+    assert shown() == "2"
+
+    signed_in.post(f"{page}/servings", data={"servings": "4"})
+    assert shown() == "4"
+
+
+def test_the_household_size_is_a_whole_number_or_blank(
+    signed_in: TestClient, seeded_session: Session
+) -> None:
+    signed_in.post("/settings/household", data={"people": "3"})
+    for bad in ("0", "2.5", "51", "two"):
+        refused = signed_in.post("/settings/household", data={"people": bad})
+        assert refused.status_code == 400
+        assert "whole number from 1 to 50" in refused.text
+    assert household_size(seeded_session) == 3
+    signed_in.post("/settings/household", data={"people": ""})
+    seeded_session.expire_all()
+    assert household_size(seeded_session) is None

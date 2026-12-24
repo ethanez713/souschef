@@ -9,13 +9,12 @@
 {% endmacro %}
 
 {# Day-chip sheet that puts a recipe on the plan. `servings` is the batch to plan. #}
-{% macro plan_form(recipe, days, today, servings=none) %}
-{% set count = servings if servings is not none else (recipe.last_servings or recipe.servings) %}
+{% macro plan_form(recipe, days, today, servings) %}
 <button type="button" class="btn" data-sheet="plan-{{ recipe.id }}">Plan</button>
 {% call sheet('plan-' ~ recipe.id, 'Which day?') %}
 <form method="post" action="/plan/add">
   <input type="hidden" name="recipe_id" value="{{ recipe.id }}">
-  <input type="hidden" name="servings" value="{{ count }}">
+  <input type="hidden" name="servings" value="{{ servings }}">
   <input type="hidden" name="next" value="/recipes/{{ recipe.id }}">
   <div class="plan-days">
     <div class="daychips" role="group" aria-label="Days to cook {{ recipe.title }}">

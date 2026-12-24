@@ -357,7 +357,7 @@ def add_to_plan(
     # arbitrary id would put another user's recipe on your calendar, and the
     # plan page would then render its title.
     recipe = owned(db, Recipe, recipe_id, user, "recipe")
-    servings = _parse_servings(form_text(form, "servings")) or default_servings(recipe)
+    servings = _parse_servings(form_text(form, "servings")) or default_servings(db, recipe)
     skipped = False
     added_entry: MealPlanEntry | None = None
     added_days: list[date] = []
@@ -410,7 +410,7 @@ def plan_day(
     entry: MealPlanEntry | None = None
     if kind == "r" and value.isdigit():
         recipe = owned(db, Recipe, int(value), user, "recipe")
-        entry = _plan_recipe(db, user.id, recipe.id, plan_date, default_servings(recipe))
+        entry = _plan_recipe(db, user.id, recipe.id, plan_date, default_servings(db, recipe))
     elif kind == "n" and value in NOTE_TITLES:
         entry = _plan_note(db, user.id, plan_date, value)
     elif title := _capped_title(note):

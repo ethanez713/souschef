@@ -128,7 +128,8 @@ def _cook_page(
     error: str = "",
     status_code: int = 200,
 ) -> HTMLResponse:
-    servings = servings or (plan_entry.servings if plan_entry else 0) or default_servings(recipe)
+    planned = plan_entry.servings if plan_entry else 0
+    servings = servings or planned or default_servings(db, recipe)
     servings = min(max(servings, 1), MAX_SERVINGS)
     requirements = recipe_requirements(db, recipe, servings=servings)
     pantry = {v.ingredient.id: v for v in pantry_view(db, user.id)}

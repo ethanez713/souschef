@@ -48,6 +48,7 @@ POST /recipes/{recipe_id}/names
 POST /recipes/{recipe_id}/notes
 POST /recipes/{recipe_id}/restore
 POST /recipes/{recipe_id}/servings
+POST /settings/household
 POST /settings/nyt-cookie
 POST /settings/nyt-cookie/delete
 POST /settings/staples

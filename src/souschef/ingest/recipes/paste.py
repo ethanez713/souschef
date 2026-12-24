@@ -2,7 +2,8 @@
 
 The first non-empty line is the title. An Ingredients heading and a
 Directions, Method, Instructions or Steps heading split the body. Without
-an Ingredients heading, only bullet lines are ingredients. A leading number
+an Ingredients heading, bullet lines are the ingredients; without bullets
+either, the first blocks where most lines open with an amount are. A leading number
 is a list index when a dot and a space follow it ("1. flour"), and a
 quantity when they do not ("2.5 tbsp").
 """
@@ -20,7 +21,7 @@ _HEADING = re.compile(
 )
 _TITLE_HASH = re.compile(r"^#{1,6}\s*")
 _SERVINGS = re.compile(
-    r"^(?:serves|servings|yields?|makes)\b\s*:?\s*"
+    r"^(?:serves|servings|yields?|makes|feeds)\b\s*:?\s*"
     r"(?:about|approximately|around|approx\.?)?\s*(\d+)",
     re.IGNORECASE,
 )
@@ -40,6 +41,10 @@ _BULLET = re.compile(r"^[-*•]\s*")
 # dot is what makes the number a marker rather than part of the amount.
 _LIST_NUM = re.compile(r"^\d+\.\s+")
 _SENTENCE_END = (".", "!", "?")
+_OPENS_WITH_AMOUNT = re.compile(
+    r"^(?:[\d½¼¾⅓⅔⅛⅜⅝⅞]|(?:an?|one|two|three|half|some|few)\s)", re.IGNORECASE
+)
+_NARROWEST_WRAP = 45
 
 
 def parse_pasted_recipe(text: str) -> RawRecipe:
@@ -169,6 +174,8 @@ def _split_sections(lines: list[str]) -> tuple[list[str], list[str]]:
 def _without_ingredient_heading(
     lines: list[str], method_at: int | None
 ) -> tuple[list[str], list[str]]:
+    if not any(_BULLET.match(line.strip()) for line in lines[:method_at]):
+        return _by_blocks(lines, method_at)
     ingredients: list[str] = []
     method_lines: list[str] = []
     for index, line in enumerate(lines):
@@ -184,6 +191,38 @@ def _without_ingredient_heading(
         if in_method or method_at is None:
             method_lines.append(line)
     return ingredients, _steps_from(method_lines)
+
+
+def _by_blocks(lines: list[str], method_at: int | None) -> tuple[list[str], list[str]]:
+    """Plain text: an ingredient list, a blank line, then the method."""
+    before = _blocks(lines[:method_at])
+    lists = [_reads_as_ingredients(block) for block in before]
+    if not any(lists):
+        return [], _steps_from(lines[: method_at or None])
+    first = lists.index(True)
+    after = first + next(
+        (offset for offset, is_list in enumerate(lists[first:]) if not is_list),
+        len(lists) - first,
+    )
+    ingredients = [
+        line
+        for block in before[first:after]
+        for line in _ingredient_lines(block)
+        if not line.endswith(":")
+    ]
+    rest = [line for block in before[after:] for line in (*block, "")]
+    if method_at is not None:
+        rest += lines[method_at + 1 :]
+    return ingredients, _steps_from(rest)
+
+
+def _reads_as_ingredients(block: list[str]) -> bool:
+    texts = [text for line in block if not (text := line.strip()).endswith(":")]
+    if any(_LIST_NUM.match(text) for text in texts):
+        return False
+    amounts = sum(bool(_OPENS_WITH_AMOUNT.match(text)) for text in texts)
+    sentences = sum(text.endswith(_SENTENCE_END) for text in texts)
+    return amounts * 2 > len(texts) and sentences * 2 < len(texts)
 
 
 def _ingredient_lines(lines: list[str]) -> list[str]:
@@ -239,13 +278,33 @@ def _steps_from(lines: list[str]) -> list[str]:
         cleaned = [line for line in cleaned if line]
         if not cleaned:
             continue
-        # Each line already ends a sentence, so the line break was a new step.
-        # A line that does not is a wrap of the one above it.
-        if len(cleaned) > 1 and all(line.endswith(_SENTENCE_END) for line in cleaned):
+        # When each line ends a sentence the line break was a new step. Otherwise a line is
+        # a wrap of the one above it, unless the breaks were clearly typed.
+        if len(cleaned) > 1 and (
+            all(line.endswith(_SENTENCE_END) for line in cleaned) or _breaks_were_typed(cleaned)
+        ):
             steps.extend(cleaned)
         else:
             steps.append(" ".join(cleaned))
     return steps
+
+
+def _breaks_were_typed(lines: list[str]) -> bool:
+    """The breaks were typed, not wrapped.
+
+    Wrapped prose carries full stops, runs to a fair width, and never breaks where the
+    next word still fitted.
+    """
+    if any(line.endswith(_SENTENCE_END) for line in lines):
+        return False
+    width = max(map(len, lines))
+    if width < _NARROWEST_WRAP:
+        return True
+    early = sum(
+        len(line) + 1 + len(following.split()[0]) <= width
+        for line, following in zip(lines, lines[1:], strict=False)
+    )
+    return early * 2 >= len(lines) - 1
 
 
 def _marked_steps(lines: list[str]) -> list[str]:

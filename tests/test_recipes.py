@@ -991,3 +991,36 @@ def test_importing_an_archived_recipe_again_brings_it_back(
     again = save_imported_recipe(seeded_session, owner, raw, source=RecipeSource.URL)
     assert again.id == saved.id
     assert again.is_archived is False
+
+
+def test_paste_needs_no_headings_when_a_blank_line_ends_the_ingredients() -> None:
+    raw = parse_pasted_recipe(
+        "Mums spag bol\n\nfeeds 4\n500g beef mince\n2 carrots grated\n"
+        "glug of red wine if open\n1 tsp oregano\n\nFor the top:\n1 tbsp parmesan\n\n"
+        "fry the carrot slowly 10 mins\nbrown the mince well, dont rush it\n"
+        "simmer at least 45 min\n"
+    )
+    assert raw.servings == 4
+    assert raw.ingredients == [
+        "500g beef mince", "2 carrots grated", "glug of red wine if open", "1 tsp oregano",
+        "1 tbsp parmesan",
+    ]
+    assert raw.instructions == (
+        "fry the carrot slowly 10 mins\n\nbrown the mince well, dont rush it\n\n"
+        "simmer at least 45 min"
+    )
+
+
+def test_a_pasted_step_wrapped_over_lines_stays_one_step() -> None:
+    raw = parse_pasted_recipe(
+        "Soup\n\n1 onion\n2 cups stock\n\n"
+        "Fry the onion until it is soft and golden, which takes about ten\n"
+        "minutes, then add the stock and simmer for twenty minutes until it\nis done.\n"
+    )
+    assert raw.instructions is not None
+    assert "\n\n" not in raw.instructions
+
+
+def test_numbered_steps_that_mention_amounts_are_not_ingredients() -> None:
+    raw = parse_pasted_recipe("Toast\n\n1. Toast 2 slices.\n2. Butter them.\n")
+    assert raw.ingredients == []

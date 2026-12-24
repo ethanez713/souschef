@@ -20,6 +20,7 @@ from souschef.core.inventory import (
     physical_of,
     record_event,
     save_package_size,
+    stop_tracking,
     undo_event,
     use_amount,
     use_share,
@@ -162,6 +163,8 @@ def _taken_out_message(
 ) -> str:
     if event.reason == EventReason.WASTE:
         return f"Threw out {ingredient.name}"
+    if event.reason == EventReason.REMOVED:
+        return f"Removed {ingredient.name} from your pantry"
     if event.reason != EventReason.USED:
         return ""
     if event.resulting_quantity < smallest_stock(ingredient.base_unit):
@@ -432,6 +435,18 @@ def discard_stock(
     event = discard_item(db, user.id, ingredient)
     if event is None:
         return RedirectResponse(_pantry_url(q), status_code=303)
+    sync_shopping(db, user.id)
+    return RedirectResponse(_with_param(_pantry_url(q), "changed", event.id), status_code=303)
+
+
+@router.post("/pantry/{ingredient_id}/remove")
+def remove_from_pantry(
+    ingredient_id: int,
+    q: str = Form(""),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    event = stop_tracking(db, user.id, _catalog_ingredient(db, ingredient_id))
     sync_shopping(db, user.id)
     return RedirectResponse(_with_param(_pantry_url(q), "changed", event.id), status_code=303)
 

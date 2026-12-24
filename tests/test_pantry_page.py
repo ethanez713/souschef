@@ -1172,3 +1172,45 @@ def test_using_more_than_is_there_empties_it_and_nonsense_changes_nothing(
 
     signed_in.post(used, data={"quantity": "10"})
     assert pantry_row(seeded_session, web_user, "eggs").quantity == 0
+
+
+def test_a_removed_food_leaves_the_pantry_and_the_list_until_it_is_counted_again(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    eggs = ing(seeded_session, "eggs")
+    record_event(seeded_session, web_user.id, eggs, reason=EventReason.PURCHASE, delta=2)
+    seeded_session.commit()
+    signed_in.post(f"/pantry/{eggs.id}/floor", data={"quantity": "6"})
+    signed_in.post(f"/pantry/{eggs.id}/check", data={"quantity": "0", "shown": "2"})
+    listed = re.compile(r">\s*eggs\s*<")
+    assert listed.search(signed_in.get("/shopping").text)
+
+    removed = signed_in.post(f"/pantry/{eggs.id}/remove")
+    page = signed_in.get(removed.headers["location"]).text
+    assert "Removed eggs from your pantry" in page
+    row = f'action="/pantry/{eggs.id}/check"'
+    assert row not in page
+    assert not listed.search(signed_in.get("/shopping").text)
+
+    signed_in.post(f"/pantry/undo/{removed.headers['location'].rsplit('=', 1)[1]}")
+    assert row in signed_in.get("/pantry").text
+
+    signed_in.post(f"/pantry/{eggs.id}/remove")
+    signed_in.post("/pantry/add", data={"name": "eggs", "quantity": "12", "unit": "egg"})
+    assert row in signed_in.get("/pantry").text
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 12
+
+
+def test_a_meal_that_needs_a_removed_food_asks_about_it(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    entry = plan_pasta(seeded_session, web_user, "Pasta", "https://example.com/pasta")
+    food = entry.recipe.ingredients[0].ingredient
+    record_event(seeded_session, web_user.id, food, reason=EventReason.PURCHASE, delta=5000)
+    seeded_session.commit()
+    ask = f"/shopping/check/{food.id}/have"
+    signed_in.post("/shopping/generate")
+    assert ask not in signed_in.get("/shopping").text
+
+    signed_in.post(f"/pantry/{food.id}/remove")
+    assert ask in signed_in.get("/shopping").text

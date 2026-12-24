@@ -90,6 +90,9 @@ def step(
         if quantity <= 0:
             quantity = low = high = 0.0
             confirmed = event.occurred_at
+    elif event.reason == EventReason.REMOVED:
+        quantity = low = high = 0.0
+        confirmed = event.occurred_at
 
     return replace(
         _clamped(Belief(quantity, low, high)),

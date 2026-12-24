@@ -28,6 +28,7 @@ class EventReason(enum.StrEnum):
     MANUAL = "manual"  # user corrected the level directly
     WASTE = "waste"
     USED = "used"  # eaten or used up outside a recipe
+    REMOVED = "removed"  # no longer tracked, until it is counted again
     CONFIRM = "confirm"  # user physically checked; level unchanged, range collapsed
     INITIAL = "initial"  # seeding an item for the first time
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from souschef.config import Settings, get_settings
@@ -98,17 +98,21 @@ def live_events(user_id: int) -> Select[tuple[InventoryEvent]]:
 
 
 def known_ingredient_ids(session: Session, user_id: int) -> set[int]:
-    """Ingredients with a non-voided event other than COOK.
+    """Ingredients someone has counted since they were last removed from the pantry.
 
     A cook alone is not a count: it shows the ingredient was used, not that
     anyone has said how much is there. Known includes a level of zero.
     """
+    when, reason = InventoryEvent.occurred_at, InventoryEvent.reason
+    not_a_count = (EventReason.COOK, EventReason.REMOVED)
+    counted = func.max(case((reason.not_in(not_a_count), when)))
+    removed = func.max(case((reason == EventReason.REMOVED, when)))
     return set(
         session.scalars(
             live_events(user_id)
             .with_only_columns(InventoryEvent.ingredient_id)
-            .where(InventoryEvent.reason != EventReason.COOK)
-            .distinct()
+            .group_by(InventoryEvent.ingredient_id)
+            .having(counted.is_not(None), or_(removed.is_(None), counted > removed))
         )
     )
 
@@ -386,6 +390,16 @@ def use_amount(
     return use_share(session, user_id, ingredient, min(1.0, amount / held) if held > 0 else 1.0)
 
 
+def stop_tracking(
+    session: Session, user_id: int, ingredient: CanonicalIngredient
+) -> InventoryEvent:
+    """Take a food out of the pantry. Its history stays, and counting it again brings it back."""
+    item = get_or_create_item(session, user_id, ingredient)
+    return record_event(
+        session, user_id, ingredient, reason=EventReason.REMOVED, delta=-item.quantity
+    )
+
+
 def _take_out(
     session: Session,
     user_id: int,
@@ -430,6 +444,7 @@ _UNDOABLE = frozenset(
         EventReason.PURCHASE,
         EventReason.WASTE,
         EventReason.USED,
+        EventReason.REMOVED,
     }
 )
 

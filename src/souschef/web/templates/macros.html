@@ -179,6 +179,11 @@
     <input type="hidden" name="q" value="{{ query }}">
     <button class="block" type="submit">Always have</button>
   </form>
+  <form method="post" action="/pantry/{{ v.ingredient.id }}/remove"
+        hx-post="/pantry/{{ v.ingredient.id }}/remove" hx-target="#pantry-list" hx-swap="innerHTML">
+    <input type="hidden" name="q" value="{{ query }}">
+    <button class="block" type="submit">Remove from pantry</button>
+  </form>
 </div>
 {% endcall %}
 {% endmacro %}

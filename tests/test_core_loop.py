@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from tests.helpers import ing
 
 from souschef.core.inventory import (
     INFERRED_PURCHASE_CONFIDENCE,
@@ -49,12 +50,6 @@ from souschef.planning.shopping import (
     unnamed_recipe_lines,
 )
 from souschef.planning.suggest import Surface, score_recipe
-
-
-def ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None, name
-    return found
 
 
 def _day(value: datetime) -> date:

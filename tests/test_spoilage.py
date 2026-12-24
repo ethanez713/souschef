@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tests.helpers import ing
 
 from souschef.core.inventory import pantry_view, record_event, void_events
 from souschef.core.spoilage import Freshness, freshness_by_ingredient
@@ -22,12 +22,6 @@ from souschef.planning.suggest import suggest
 TODAY = date(2026, 6, 15)
 
 
-def _ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None, name
-    return found
-
-
 def _at(days_ago: int) -> datetime:
     return datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC) - timedelta(days=days_ago)
 
@@ -38,7 +32,7 @@ def _item(session: Session, user_id: int, ingredient: CanonicalIngredient):
 
 def _bought(session: Session, user_id: int, name: str, days_ago: int) -> CanonicalIngredient:
     """Stock an item as if bought and last looked at ``days_ago`` days before TODAY."""
-    ingredient = _ing(session, name)
+    ingredient = ing(session, name)
     record_event(
         session, user_id, ingredient, reason=EventReason.PURCHASE, delta=500.0,
         occurred_at=_at(days_ago),
@@ -114,7 +108,7 @@ def test_a_recipe_does_not_count_spoiled_stock_as_on_hand(
 def test_home_and_pantry_name_what_is_probably_gone(
     signed_in: TestClient, seeded_session: Session, web_user
 ) -> None:
-    ingredient = _ing(seeded_session, "chicken breast")
+    ingredient = ing(seeded_session, "chicken breast")
     three_weeks_ago = datetime.now(UTC) - timedelta(days=21)
     record_event(
         seeded_session, web_user.id, ingredient, reason=EventReason.PURCHASE, delta=500.0,
@@ -139,7 +133,7 @@ def test_home_and_pantry_name_what_is_probably_gone(
 def test_home_levels_use_the_pantry_card_and_return_home(
     signed_in: TestClient, seeded_session: Session, web_user
 ) -> None:
-    ingredient = _ing(seeded_session, "chicken breast")
+    ingredient = ing(seeded_session, "chicken breast")
     long_ago = datetime.now(UTC) - timedelta(days=400)
     record_event(
         seeded_session, web_user.id, ingredient, reason=EventReason.MANUAL, delta=500.0,
@@ -169,7 +163,7 @@ def test_home_levels_use_the_pantry_card_and_return_home(
 def test_a_voided_purchase_no_longer_anchors_freshness(
     seeded_session: Session, owner: int
 ) -> None:
-    chicken = _ing(seeded_session, "chicken breast")
+    chicken = ing(seeded_session, "chicken breast")
     record_event(seeded_session, owner, chicken, reason=EventReason.PURCHASE, delta=500.0,
                  occurred_at=_at(21))
     fresh = record_event(seeded_session, owner, chicken, reason=EventReason.PURCHASE,

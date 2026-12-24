@@ -3,14 +3,29 @@
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tests.helpers import (
+    check_form,
+    checked_unit,
+    ing,
+    input_value,
+    ledger,
+    mark,
+    pantry_add_sheet,
+    pantry_row,
+    plan_pasta,
+    shop_add_sheet,
+    shown_level,
+    unit_values,
+)
 
 from souschef.core.inventory import get_or_create_item, pantry_view, physical_of, record_event
-from souschef.core.units import to_base
+from souschef.core.units import entry_label, entry_unit, format_entry_amount, to_base
 from souschef.models import (
     CanonicalIngredient,
     EventReason,
@@ -21,33 +36,12 @@ from souschef.models import (
 )
 
 
-def ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None
-    return found
-
-
-def _pantry_row(session: Session, user: User, name: str) -> PantryItem | None:
-    session.expire_all()
-    ingredient = ing(session, name)
-    return session.scalar(
-        select(PantryItem).where(
-            PantryItem.user_id == user.id,
-            PantryItem.ingredient_id == ingredient.id,
-        )
-    )
-
-
 def _form(page: str, action: str) -> str:
     marker = f'action="{action}"'
     start = page.index(marker)
     return page[start : page.index("</form>", start)]
 
 
-def _input_value(form: str, name: str) -> str:
-    match = re.search(rf'name="{name}"[^>]*value="([^"]*)"', form)
-    assert match is not None, name
-    return match.group(1)
 
 
 def _headers(page: str) -> list[str]:
@@ -97,7 +91,7 @@ def test_threw_out_undo_leaves_the_pantry_view_unchanged(
     assert "Threw out garlic" in page
     event_id = int(posted.headers["location"].rsplit("changed=", 1)[1])
     assert f'action="/pantry/undo/{event_id}"' in page
-    assert _pantry_row(seeded_session, web_user, "garlic").quantity == 0
+    assert pantry_row(seeded_session, web_user, "garlic").quantity == 0
 
     undone = signed_in.post(f"/pantry/undo/{event_id}")
     assert undone.status_code == 303
@@ -113,8 +107,8 @@ def test_keep_at_least_stores_base_units_and_clear_unsets_it(
 
     page = signed_in.get("/pantry").text
     floor = _form(page, f"/pantry/{chicken.id}/floor")
-    assert _input_value(floor, "unit") == "oz"
-    assert _input_value(floor, "quantity") == ""
+    assert input_value(floor, "unit") == "oz"
+    assert input_value(floor, "quantity") == ""
 
     posted = signed_in.post(
         f"/pantry/{chicken.id}/floor", data={"quantity": "2", "unit": "oz"}
@@ -122,7 +116,7 @@ def test_keep_at_least_stores_base_units_and_clear_unsets_it(
     assert posted.status_code == 303
     kept = signed_in.get(posted.headers["location"]).text
     assert "Keep at least 2 oz chicken thigh" in kept
-    stored = _pantry_row(seeded_session, web_user, "chicken thigh")
+    stored = pantry_row(seeded_session, web_user, "chicken thigh")
     assert stored is not None
     assert stored.restock_threshold == pytest.approx(to_base(2, "oz", physical_of(chicken)))
 
@@ -130,7 +124,7 @@ def test_keep_at_least_stores_base_units_and_clear_unsets_it(
     assert cleared.status_code == 303
     cleared_page = signed_in.get(cleared.headers["location"]).text
     assert "Cleared the minimum for chicken thigh" in cleared_page
-    assert _pantry_row(seeded_session, web_user, "chicken thigh").restock_threshold is None
+    assert pantry_row(seeded_session, web_user, "chicken thigh").restock_threshold is None
 
 
 def test_a_cook_only_ingredient_is_not_listed(
@@ -156,7 +150,7 @@ def test_garlic_added_fresh_lands_in_the_pantry(
         "/pantry/add", data={"name": "garlic", "quantity": "3", "unit": "clove"}
     )
     assert added.status_code == 303
-    assert _pantry_row(seeded_session, web_user, "garlic").location == StorageLocation.PANTRY
+    assert pantry_row(seeded_session, web_user, "garlic").location == StorageLocation.PANTRY
 
     for name in ("yellow onion", "red onion", "shallot", "potato", "sweet potato"):
         record_event(
@@ -171,9 +165,9 @@ def test_garlic_added_fresh_lands_in_the_pantry(
     seeded_session.commit()
 
     for name in ("yellow onion", "red onion", "shallot", "potato", "sweet potato"):
-        assert _pantry_row(seeded_session, web_user, name).location == StorageLocation.PANTRY
+        assert pantry_row(seeded_session, web_user, name).location == StorageLocation.PANTRY
     for name in ("carrot", "scallion"):
-        assert _pantry_row(seeded_session, web_user, name).location == StorageLocation.FRIDGE
+        assert pantry_row(seeded_session, web_user, name).location == StorageLocation.FRIDGE
 
 
 def test_an_existing_location_is_left_alone(
@@ -187,7 +181,7 @@ def test_an_existing_location_is_left_alone(
         "/pantry/add", data={"name": "potato", "quantity": "2", "unit": "potato"}
     )
     assert added.status_code == 303
-    row = _pantry_row(seeded_session, web_user, "potato")
+    row = pantry_row(seeded_session, web_user, "potato")
     assert row is not None
     assert row.location == StorageLocation.FRIDGE
     assert row.quantity == pytest.approx(2)
@@ -211,7 +205,7 @@ def test_section_order_stays_put_after_a_check(
     assert _headers(page) == order
 
     form = _form(page, f"/pantry/{eggs.id}/check")
-    shown = _input_value(form, "shown")
+    shown = input_value(form, "shown")
     posted = signed_in.post(
         f"/pantry/{eggs.id}/check",
         data={"quantity": shown, "shown": shown},
@@ -265,8 +259,8 @@ def test_add_another_toasts_each_purchase_and_keeps_the_sheet_open(
         assert "data-open" not in dialog.group(2)
         start = page.index("data-add-form")
         form = page[start : page.index("</form>", start)]
-        assert _input_value(form, "name") == ""
-        assert _input_value(form, "quantity") == "1"
+        assert input_value(form, "name") == ""
+        assert input_value(form, "quantity") == "1"
         return page
 
     add_two()
@@ -282,7 +276,7 @@ def test_add_another_toasts_each_purchase_and_keeps_the_sheet_open(
         )
     ).all()
     assert len(events) == 2
-    stored = _pantry_row(seeded_session, web_user, "chicken thigh")
+    stored = pantry_row(seeded_session, web_user, "chicken thigh")
     assert stored is not None
     assert stored.quantity == pytest.approx(to_base(4, "lb", physical_of(thigh)))
 
@@ -305,4 +299,727 @@ def test_always_have_collapses_the_row_and_clears_the_floor(
 
     seeded_session.expire_all()
     assert ing(seeded_session, "chicken thigh").is_staple is True
-    assert _pantry_row(seeded_session, web_user, "chicken thigh").restock_threshold is None
+    assert pantry_row(seeded_session, web_user, "chicken thigh").restock_threshold is None
+
+
+def test_pantry_page_lists_stock(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    record_event(
+        seeded_session, web_user.id, ing(seeded_session, "olive oil"),
+        reason=EventReason.PURCHASE, delta=500,
+    )
+    seeded_session.commit()
+
+    response = signed_in.get("/pantry")
+    assert response.status_code == 200
+    # A staple is one collapsed row, not an amount box.
+    assert "Always have (1)" in response.text
+    assert 'class="list-row-title">olive oil' not in response.text
+
+
+def test_adding_to_pantry_through_the_form(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    response = signed_in.post(
+        "/pantry/add", data={"name": "olive oil", "quantity": "750", "unit": "ml"}
+    )
+    assert response.status_code == 303
+    assert pantry_row(seeded_session, web_user, "olive oil") is not None
+    page = signed_in.get("/pantry").text
+    assert "Always have (1)" in page
+    assert 'class="list-row-title">olive oil' not in page
+
+
+def test_unknown_ingredient_is_added_verbatim(
+    signed_in: TestClient, seeded_session: Session
+) -> None:
+    """An off-catalog name is taken literally, not rejected or coerced.
+
+    The user is stating what they have; the catalog does not get a veto.
+    """
+    response = signed_in.post(
+        "/pantry/add", data={"name": "xyzzy fnord", "quantity": "1", "unit": ""}
+    )
+    assert response.status_code == 303
+    assert "xyzzy fnord" in signed_in.get("/pantry").text
+    created = seeded_session.scalar(
+        select(CanonicalIngredient).where(CanonicalIngredient.name == "xyzzy fnord")
+    )
+    assert created is not None
+
+
+def test_add_does_not_coerce_to_a_fuzzy_near_match(
+    signed_in: TestClient, seeded_session: Session
+) -> None:
+    """Typing "vinegar" must not silently become the catalog's "white vinegar"."""
+    signed_in.post("/pantry/add", data={"name": "vinegar", "quantity": "1", "unit": ""})
+    assert (
+        seeded_session.scalar(
+            select(CanonicalIngredient).where(CanonicalIngredient.name == "vinegar")
+        )
+        is not None
+    )
+
+
+def test_pantry_search_tolerates_a_typo(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    record_event(
+        seeded_session, web_user.id, ing(seeded_session, "olive oil"),
+        reason=EventReason.PURCHASE, delta=500,
+    )
+    seeded_session.commit()
+
+    page = signed_in.get("/pantry", params={"q": "oliev"}).text
+    assert "Always have (1)" in page
+    assert "Nothing in the pantry matches" not in page
+
+
+def test_pantry_htmx_request_returns_only_the_list(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    """A live-search keystroke swaps in the list, not the whole page chrome."""
+    record_event(
+        seeded_session, web_user.id, ing(seeded_session, "olive oil"),
+        reason=EventReason.PURCHASE, delta=500,
+    )
+    seeded_session.commit()
+
+    response = signed_in.get(
+        "/pantry", params={"q": "olive"}, headers={"HX-Request": "true"}
+    )
+    assert "Always have (1)" in response.text
+    assert "<html" not in response.text
+
+
+def test_editing_a_level_keeps_the_active_search(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    oil = ing(seeded_session, "olive oil")
+    record_event(seeded_session, web_user.id, oil, reason=EventReason.PURCHASE, delta=500)
+    seeded_session.commit()
+
+    response = signed_in.post(
+        f"/pantry/{oil.id}/check", data={"quantity": "1", "shown": "1", "q": "olive"}
+    )
+    assert response.headers["location"].startswith("/pantry?q=olive&changed=")
+
+
+def test_pantry_shows_a_staple_as_assumed_stocked(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    oil = ing(seeded_session, "olive oil")
+    record_event(seeded_session, web_user.id, oil, reason=EventReason.PURCHASE, delta=500)
+    seeded_session.commit()
+
+    page = signed_in.get("/pantry")
+    assert "Always have" in page.text
+    assert f"/pantry/{oil.id}/check" not in page.text
+
+
+def test_a_bunch_of_cilantro_uses_the_catalog_package(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    response = signed_in.post(
+        "/pantry/add", data={"name": "cilantro", "quantity": "1", "unit": "bunch"}
+    )
+    assert response.status_code == 303
+    row = pantry_row(seeded_session, web_user, "fresh cilantro")
+    assert row is not None
+    assert row.quantity == pytest.approx(30)
+    cilantro = ing(seeded_session, "fresh cilantro")
+    page = signed_in.get("/pantry").text
+    amount, unit = shown_level(page, cilantro.id)
+    assert amount == format_entry_amount(row.quantity, cilantro, "us")
+    assert unit == entry_label(cilantro, "us", row.quantity)
+    assert "bunch" not in check_form(page, cilantro.id)
+
+
+def test_a_bag_of_spinach_is_not_stored_as_a_sack_of_cement(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    response = signed_in.post(
+        "/pantry/add", data={"name": "spinach", "quantity": "1", "unit": "bag"}
+    )
+    assert response.status_code == 303
+    row = pantry_row(seeded_session, web_user, "spinach")
+    assert row is not None
+    assert row.quantity == pytest.approx(142)
+    assert row.quantity < 1000
+
+
+def test_pantry_add_parses_packages_and_kitchen_units(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    for name, quantity, unit in (
+        ("spinach", "1", "bag"),
+        ("chicken thighs", "2", "lb"),
+        ("milk", "1", "gal"),
+    ):
+        response = signed_in.post(
+            "/pantry/add", data={"name": name, "quantity": quantity, "unit": unit}
+        )
+        assert response.status_code == 303, name
+
+    page = signed_in.get("/pantry").text
+    assert "spinach" in page
+    assert "chicken thigh" in page
+    assert "whole milk" in page
+    assert "1 bag" not in page
+    spinach = ing(seeded_session, "spinach")
+    chicken = ing(seeded_session, "chicken thigh")
+    milk = ing(seeded_session, "whole milk")
+    spinach_row = pantry_row(seeded_session, web_user, "spinach")
+    chicken_row = pantry_row(seeded_session, web_user, "chicken thigh")
+    milk_row = pantry_row(seeded_session, web_user, "whole milk")
+    assert spinach_row is not None and chicken_row is not None and milk_row is not None
+    assert spinach_row.quantity == pytest.approx(142)
+    assert chicken_row.quantity == pytest.approx(907.185, rel=0.01)
+    assert milk_row.quantity == pytest.approx(3785.41, rel=0.01)
+    for item, row in ((spinach, spinach_row), (chicken, chicken_row), (milk, milk_row)):
+        amount, unit = shown_level(page, item.id)
+        assert amount == format_entry_amount(row.quantity, item, "us")
+        assert unit == entry_label(item, "us", row.quantity)
+
+
+def test_an_unknown_package_asks_then_stores_the_size(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    asked = signed_in.post(
+        "/pantry/add", data={"name": "gochujang", "quantity": "1", "unit": "jar"}
+    )
+    assert asked.status_code == 400
+    assert "How much is one jar?" in asked.text
+    assert 'value="gochujang"' in asked.text
+    assert 'value="1"' in asked.text
+    assert 'value="jar"' in asked.text
+    seeded_session.expire_all()
+    assert (
+        seeded_session.scalar(
+            select(CanonicalIngredient).where(CanonicalIngredient.name == "gochujang")
+        )
+        is None
+    )
+
+    saved = signed_in.post(
+        "/pantry/add",
+        data={
+            "name": "gochujang",
+            "quantity": "1",
+            "unit": "jar",
+            "package_qty": "454",
+            "package_unit": "g",
+        },
+    )
+    assert saved.status_code == 303
+    page = signed_in.get("/pantry").text
+    assert "gochujang" in page
+    assert "1 jar" not in page
+
+    seeded_session.expire_all()
+    created = seeded_session.scalar(
+        select(CanonicalIngredient).where(CanonicalIngredient.name == "gochujang")
+    )
+    assert created is not None
+    amount, unit = shown_level(page, created.id)
+    assert amount == format_entry_amount(454, created, "us")
+    assert unit == entry_label(created, "us", 454)
+    assert created.package_qty == pytest.approx(454)
+    assert created.package_unit == "g"
+    assert created.base_unit == "g"
+    assert pantry_row(seeded_session, web_user, "gochujang").quantity == pytest.approx(454)
+
+
+def test_a_catalog_row_without_a_package_asks_before_storing(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    spinach = ing(seeded_session, "spinach")
+    spinach.package_qty = None
+    spinach.package_unit = None
+    seeded_session.commit()
+
+    response = signed_in.post(
+        "/pantry/add", data={"name": "spinach", "quantity": "2", "unit": "bag"}
+    )
+    assert response.status_code == 400
+    assert "How much is one bag?" in response.text
+    assert 'value="spinach"' in response.text
+    assert 'value="2"' in response.text
+    assert pantry_row(seeded_session, web_user, "spinach") is None
+
+
+def test_an_unknown_pantry_unit_names_the_accepted_ones(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    response = signed_in.post(
+        "/pantry/add", data={"name": "spinach", "quantity": "1", "unit": "furlong"}
+    )
+    assert response.status_code == 400
+    assert "furlong" in response.text
+    assert "fl oz" in response.text
+    assert "carton" in response.text
+    assert pantry_row(seeded_session, web_user, "spinach") is None
+
+
+def test_add_sheet_preselects_can_for_canned_tomatoes_and_clove_for_garlic(
+    signed_in: TestClient, seeded_session: Session
+) -> None:
+    pantry = signed_in.get("/pantry").text
+    assert 'data-picker-submit="name"' in pantry
+    assert 'hx-get="/pick/ingredient"' in pantry
+    assert re.search(r'name="quantity"[^>]*value="1"', pantry)
+    shop = signed_in.get("/shopping").text
+    assert 'hx-get="/pick/ingredient"' in shop
+    assert re.search(r'name="amount"[^>]*value="1"', shop)
+
+    tomatoes = pantry_add_sheet(signed_in, "canned tomatoes")
+    assert checked_unit(tomatoes) == "can"
+    garlic = pantry_add_sheet(signed_in, "garlic")
+    assert checked_unit(garlic) == "clove"
+    assert "1 pack = 12 cloves" in garlic
+
+    assert checked_unit(shop_add_sheet(signed_in, "canned tomatoes")) == "can"
+    assert checked_unit(shop_add_sheet(signed_in, "garlic")) == "clove"
+
+    # A known package size with no container word still leads with the package.
+    spinach = pantry_add_sheet(signed_in, "spinach")
+    assert unit_values(spinach) == ["pack", "g", "oz", "lb"]
+    assert checked_unit(spinach) == "pack"
+    assert "1 pack = 5 oz" in spinach
+
+    beans = ing(seeded_session, "black beans")
+    beans.package_noun = "tin"
+    seeded_session.commit()
+    tinned = pantry_add_sheet(signed_in, "black beans")
+    assert checked_unit(tinned) == "tin"
+    assert "can" in unit_values(tinned)
+
+
+def test_two_cans_store_twice_the_package_in_base_units(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    tomatoes = ing(seeded_session, "canned diced tomatoes")
+    response = signed_in.post(
+        "/pantry/add",
+        data={"name": "canned tomatoes", "quantity": "2", "unit": "can"},
+    )
+    assert response.status_code == 303
+    row = pantry_row(seeded_session, web_user, "canned diced tomatoes")
+    assert row is not None
+    expected = to_base(
+        2 * tomatoes.package_qty, tomatoes.package_unit, physical_of(tomatoes)
+    )
+    assert row.quantity == pytest.approx(expected)
+
+    spinach = ing(seeded_session, "spinach")
+    packs = signed_in.post(
+        "/pantry/add", data={"name": "spinach", "quantity": "2", "unit": "pack"}
+    )
+    assert packs.status_code == 303
+    leaves = pantry_row(seeded_session, web_user, "spinach")
+    assert leaves is not None
+    assert leaves.quantity == pytest.approx(
+        to_base(2 * spinach.package_qty, spinach.package_unit, physical_of(spinach))
+    )
+
+    cloves = signed_in.post(
+        "/pantry/add", data={"name": "garlic", "quantity": "2", "unit": "clove"}
+    )
+    assert cloves.status_code == 303
+    garlic = pantry_row(seeded_session, web_user, "garlic")
+    assert garlic is not None
+    assert garlic.quantity == pytest.approx(2)
+
+
+def test_change_saves_a_new_package_size(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    saved = signed_in.post(
+        "/pantry/add",
+        data={
+            "name": "spinach",
+            "quantity": "1",
+            "unit": "bag",
+            "package_qty": "10",
+            "package_unit": "oz",
+        },
+    )
+    assert saved.status_code == 303
+    seeded_session.expire_all()
+    updated = ing(seeded_session, "spinach")
+    assert updated.package_qty == pytest.approx(10)
+    assert updated.package_unit == "oz"
+    row = pantry_row(seeded_session, web_user, "spinach")
+    assert row is not None
+    assert row.quantity == pytest.approx(to_base(10, "oz", physical_of(updated)))
+
+    shop = signed_in.post(
+        "/shopping/add",
+        data={
+            "name": "spinach",
+            "amount": "1",
+            "unit": "bag",
+            "package_qty": "8",
+            "package_unit": "oz",
+        },
+    )
+    assert shop.status_code == 303
+    seeded_session.expire_all()
+    changed = ing(seeded_session, "spinach")
+    assert changed.package_qty == pytest.approx(8)
+    assert changed.package_unit == "oz"
+
+
+def test_a_negative_pantry_amount_is_refused(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    response = signed_in.post(
+        "/pantry/add", data={"name": "pasta", "quantity": "-1", "unit": "lb"}
+    )
+    assert response.status_code == 400
+    assert "more than zero" in response.text
+    seeded_session.expire_all()
+    assert (
+        seeded_session.scalar(
+            select(CanonicalIngredient).where(CanonicalIngredient.name == "pasta")
+        )
+        is None
+    )
+
+    eggs = ing(seeded_session, "eggs")
+    corrected = signed_in.post(
+        f"/pantry/{eggs.id}/check", data={"quantity": "-3", "shown": "0"}
+    )
+    assert corrected.status_code == 400
+    assert "zero or more" in corrected.text
+    assert pantry_row(seeded_session, web_user, "eggs") is None
+
+
+def test_a_finished_item_is_shown_as_out_rather_than_in_stock(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    eggs = ing(seeded_session, "eggs")
+    record_event(
+        seeded_session, web_user.id, eggs, reason=EventReason.PURCHASE, delta=4
+    )
+    seeded_session.commit()
+    posted = signed_in.post(
+        f"/pantry/{eggs.id}/check", data={"quantity": "0", "shown": "4"}
+    )
+    assert posted.status_code == 303
+
+    page = signed_in.get("/pantry").text
+    assert '<span>Out</span>' in page
+    form = check_form(page, eggs.id)
+    assert input_value(form, "quantity") == "0"
+    assert input_value(form, "shown") == "0"
+    assert page.index("<span>Out</span>") < page.index(f'action="/pantry/{eggs.id}/check"')
+    assert "High confidence" not in page
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 0
+
+
+def test_one_audit_save_records_every_answer(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    oil = ing(seeded_session, "olive oil")
+    eggs = ing(seeded_session, "eggs")
+    record_event(seeded_session, web_user.id, oil, reason=EventReason.PURCHASE, delta=100)
+    record_event(seeded_session, web_user.id, eggs, reason=EventReason.PURCHASE, delta=2)
+    seeded_session.commit()
+
+    oil_set = signed_in.post(
+        f"/pantry/{oil.id}/check", data={"quantity": "80", "shown": "0"}
+    )
+    eggs_set = signed_in.post(
+        f"/pantry/{eggs.id}/check", data={"quantity": "5", "shown": "0"}
+    )
+    assert oil_set.status_code == eggs_set.status_code == 303
+    # 80 is cups for a US user; eggs stay a count. The ledger stores milliliters.
+    oil_ml = to_base(80, entry_unit(oil, "us"), physical_of(oil))
+    assert pantry_row(seeded_session, web_user, "olive oil").quantity == pytest.approx(oil_ml)
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 5
+
+
+def test_pantry_search_does_not_offer_an_unrelated_hit(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    record_event(
+        seeded_session, web_user.id, ing(seeded_session, "lemon"),
+        reason=EventReason.PURCHASE, delta=1,
+    )
+    record_event(
+        seeded_session, web_user.id, ing(seeded_session, "dried lentils"),
+        reason=EventReason.PURCHASE, delta=200,
+    )
+    seeded_session.commit()
+
+    page = signed_in.get("/pantry", params={"q": "lentil"}).text
+    assert "dried lentils" in page
+    assert "lemon" not in page.casefold()
+
+
+def test_an_unchanged_check_records_one_confirm(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    garlic = ing(seeded_session, "garlic")
+    record_event(seeded_session, web_user.id, garlic, reason=EventReason.PURCHASE, delta=3)
+    seeded_session.commit()
+
+    page = signed_in.get("/pantry").text
+    form = check_form(page, garlic.id)
+    shown = input_value(form, "shown")
+    assert shown == input_value(form, "quantity")
+    assert 'inputmode="decimal"' in form
+    assert "/discard" not in form
+    assert "edit-toggle" not in page
+
+    posted = signed_in.post(
+        f"/pantry/{garlic.id}/check",
+        data={"quantity": shown, "shown": shown},
+        headers={"HX-Request": "true"},
+    )
+    assert posted.status_code == 303
+    assert posted.headers["location"].startswith("/pantry?changed=")
+    fragment = signed_in.get(posted.headers["location"], headers={"HX-Request": "true"})
+    assert "<html" not in fragment.text
+    assert "Confirmed garlic" in fragment.text
+    assert ">Undo<" in fragment.text
+
+    events = ledger(seeded_session, web_user, garlic)
+    assert [event.reason for event in events].count(EventReason.CONFIRM) == 1
+    assert EventReason.MANUAL not in [event.reason for event in events]
+    assert pantry_row(seeded_session, web_user, "garlic").quantity == 3
+
+
+def test_an_edited_check_records_one_manual_at_that_level(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    garlic = ing(seeded_session, "garlic")
+    record_event(seeded_session, web_user.id, garlic, reason=EventReason.PURCHASE, delta=3)
+    seeded_session.commit()
+
+    posted = signed_in.post(
+        f"/pantry/{garlic.id}/check", data={"quantity": "5", "shown": "3"}
+    )
+    assert posted.status_code == 303
+    page = signed_in.get(posted.headers["location"]).text
+    assert "Set garlic to 5 cloves" in page
+
+    events = ledger(seeded_session, web_user, garlic)
+    manuals = [event for event in events if event.reason == EventReason.MANUAL]
+    assert len(manuals) == 1
+    assert manuals[0].resulting_quantity == 5
+    assert EventReason.CONFIRM not in [event.reason for event in events]
+    assert pantry_row(seeded_session, web_user, "garlic").quantity == 5
+
+
+def test_setting_zero_moves_the_row_to_out(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    garlic = ing(seeded_session, "garlic")
+    record_event(seeded_session, web_user.id, garlic, reason=EventReason.PURCHASE, delta=3)
+    seeded_session.commit()
+
+    posted = signed_in.post(
+        f"/pantry/{garlic.id}/check", data={"quantity": "0", "shown": "3"}
+    )
+    assert posted.status_code == 303
+    page = signed_in.get("/pantry").text
+    assert '<span>Out</span>' in page
+    assert page.index("<span>Out</span>") < page.index(f'action="/pantry/{garlic.id}/check"')
+    form = check_form(page, garlic.id)
+    assert input_value(form, "quantity") == "0"
+    events = ledger(seeded_session, web_user, garlic)
+    assert EventReason.WASTE not in [event.reason for event in events]
+    assert pantry_row(seeded_session, web_user, "garlic").quantity == 0
+
+
+def test_undo_voids_the_edit_restores_the_level_and_rebuilds_the_list(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    plan_pasta(seeded_session, web_user, "Undo Shop", "https://example.com/undo-shop")
+    assert "spaghetti" in signed_in.get("/shopping").text
+
+    spaghetti = ing(seeded_session, "spaghetti")
+    posted = signed_in.post(
+        f"/pantry/{spaghetti.id}/check", data={"quantity": "2", "shown": "0"}
+    )
+    assert "spaghetti" not in signed_in.get("/shopping").text
+    event_id = int(posted.headers["location"].rsplit("changed=", 1)[1])
+    stored = pantry_row(seeded_session, web_user, "spaghetti")
+    assert stored.quantity == pytest.approx(
+        to_base(2, entry_unit(spaghetti, "us"), physical_of(spaghetti))
+    )
+
+    undone = signed_in.post(f"/pantry/undo/{event_id}", data={"q": ""})
+    assert undone.status_code == 303
+    seeded_session.expire_all()
+    assert stored.quantity == 0
+    event = seeded_session.get(InventoryEvent, event_id)
+    assert event is not None and event.voided_at is not None
+    assert "spaghetti" in signed_in.get("/shopping").text
+    stale = signed_in.get("/pantry", params={"changed": event_id})
+    assert 'class="toast"' not in stale.text
+
+
+def test_adding_answers_with_an_undoable_toast(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    added = signed_in.post(
+        "/pantry/add", data={"name": "black beans", "quantity": "1", "unit": "can"}
+    )
+    assert added.status_code == 303
+    assert "changed=" in added.headers["location"]
+    page = signed_in.get(added.headers["location"]).text
+    assert "Added 1 can black beans" in page
+    event_id = int(added.headers["location"].rsplit("changed=", 1)[1])
+    assert pantry_row(seeded_session, web_user, "black beans").quantity == 1
+
+    undone = signed_in.post(f"/pantry/undo/{event_id}")
+    assert undone.status_code == 303
+    seeded_session.expire_all()
+    assert pantry_row(seeded_session, web_user, "black beans").quantity == 0
+
+
+def test_an_undo_of_someone_elses_event_changes_nothing(
+    signed_in: TestClient, seeded_session: Session
+) -> None:
+    other = User(username="someone-else", display_name="x", password_hash="x")
+    seeded_session.add(other)
+    seeded_session.flush()
+    eggs = ing(seeded_session, "eggs")
+    bought = record_event(seeded_session, other.id, eggs, reason=EventReason.PURCHASE, delta=12)
+    seeded_session.commit()
+
+    signed_in.post(f"/pantry/undo/{bought.id}", data={})
+    seeded_session.expire_all()
+    theirs = seeded_session.scalar(
+        select(PantryItem).where(
+            PantryItem.user_id == other.id, PantryItem.ingredient_id == eggs.id
+        )
+    )
+    assert theirs.quantity == 12
+    notice = signed_in.get("/pantry", params={"changed": bought.id})
+    assert 'class="toast"' not in notice.text
+    assert "Threw out" not in notice.text
+
+
+def test_pantry_unit_column_is_as_wide_as_the_longest_unit_on_the_page(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    for name in ("spinach", "lemon"):
+        record_event(
+            seeded_session, web_user.id, ing(seeded_session, name),
+            reason=EventReason.PURCHASE, delta=2,
+        )
+    seeded_session.commit()
+
+    page = signed_in.get("/pantry").text
+    widths = {int(w) for w in re.findall(r"--unit-chars: (\d+)", page)}
+    labels = re.findall(r'class="qty-unit"[^>]*>([^<]*)<', page)
+    assert len(widths) == 1
+    assert widths.pop() == min(max(len(label) for label in labels), 7)
+
+
+def test_uncertain_levels_get_a_confidence_bubble_and_home_says_check(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    """A level under 0.6, or stock that is probably gone, gets a bubble — never those words."""
+    spinach = ing(seeded_session, "spinach")
+    lemon = ing(seeded_session, "lemon")
+    chicken = ing(seeded_session, "chicken breast")
+    record_event(
+        seeded_session, web_user.id, spinach,
+        reason=EventReason.MANUAL, level=130, uncertainty=70,
+    )
+    soon = date.today() + timedelta(days=2)
+    record_event(
+        seeded_session, web_user.id, lemon,
+        reason=EventReason.PURCHASE, delta=1, expires_on=soon,
+    )
+    record_event(
+        seeded_session, web_user.id, chicken,
+        reason=EventReason.PURCHASE, delta=500,
+        expires_on=date.today() - timedelta(days=1),
+    )
+    seeded_session.commit()
+
+    page = signed_in.get("/pantry").text
+    assert "probably gone" not in page.casefold()
+    for item in (spinach, lemon, chicken):
+        assert not input_value(check_form(page, item.id), "quantity").endswith("?")
+    assert mark(page, "spinach") is not None
+    assert mark(page, "lemon") is None
+    assert mark(page, "chicken breast") == "low"
+    sub_lines = "".join(re.findall(r'class="list-row-sub">(.*?)</span>', page))
+    assert 'class="conf' not in sub_lines
+    assert "use soon" in page
+    assert f"expires {soon.strftime('%-d %b')}" in page
+
+    home = signed_in.get("/").text
+    assert "<span>Check</span>" not in home
+    assert "Least certain" not in home
+    assert 'action="/pantry/' not in home
+
+
+def test_a_changed_ounce_check_stores_base_grams(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken thigh")
+    record_event(seeded_session, web_user.id, chicken, reason=EventReason.PURCHASE, delta=4.5)
+    seeded_session.commit()
+
+    form = check_form(signed_in.get("/pantry").text, chicken.id)
+    assert input_value(form, "quantity") == "0.25"
+    assert input_value(form, "unit") == "oz"
+
+    posted = signed_in.post(
+        f"/pantry/{chicken.id}/check",
+        data={"quantity": "2", "shown": "0.25", "unit": "oz"},
+    )
+    assert posted.status_code == 303
+    stored = pantry_row(seeded_session, web_user, "chicken thigh")
+    assert stored is not None
+    assert stored.quantity == pytest.approx(to_base(2, "oz", physical_of(chicken)))
+
+
+def test_a_tampered_pantry_unit_falls_back_to_the_amount_free_unit(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken thigh")
+    posted = signed_in.post(
+        f"/pantry/{chicken.id}/check",
+        data={"quantity": "1", "shown": "0", "unit": "kg"},
+    )
+    assert posted.status_code == 303
+    stored = pantry_row(seeded_session, web_user, "chicken thigh")
+    assert stored is not None
+    assert stored.quantity == pytest.approx(
+        to_base(1, entry_unit(chicken, "us"), physical_of(chicken))
+    )
+
+
+def test_pantry_set_level_stores_base_grams_from_the_entry_unit(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken thigh")
+    response = signed_in.post(
+        f"/pantry/{chicken.id}/check", data={"quantity": "2", "shown": "0"}
+    )
+    assert response.status_code == 303
+    stored = pantry_row(seeded_session, web_user, "chicken thigh")
+    assert stored is not None
+    assert stored.quantity == pytest.approx(
+        to_base(2, entry_unit(chicken, "us"), physical_of(chicken))
+    )
+
+    web_user.unit_system = "metric"
+    seeded_session.commit()
+    response = signed_in.post(
+        f"/pantry/{chicken.id}/check", data={"quantity": "250", "shown": "0"}
+    )
+    assert response.status_code == 303
+    stored = pantry_row(seeded_session, web_user, "chicken thigh")
+    assert stored is not None
+    assert stored.quantity == pytest.approx(250)

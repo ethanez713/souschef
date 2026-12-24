@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from html import unescape
 from pathlib import Path
 
@@ -11,8 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tests.helpers import (
+    check_form,
+    ing,
+    input_value,
+)
 
-from souschef.core.inventory import record_event
+from souschef.core.inventory import get_or_create_item, record_event
 from souschef.core.recipes import save_imported_recipe
 from souschef.ingest.recipes.jsonld import RawRecipe
 from souschef.models import (
@@ -156,10 +161,6 @@ def test_readiness_line_names_up_to_three(
     assert (got.text, got.tone) == (text, tone)
 
 
-def ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None
-    return found
 
 
 def _recipe(session: Session, user: User, title: str, ingredients: list[str]) -> object:
@@ -430,3 +431,67 @@ def test_cooked_from_home_debits_in_one_tap_and_undo_returns_home(
     assert undone.status_code == 303
     assert undone.headers["location"] == "/"
     assert "Did you cook this?" in signed_in.get("/").text
+
+
+def test_dashboard_renders_when_empty(signed_in: TestClient) -> None:
+    response = signed_in.get("/")
+    assert response.status_code == 200
+    assert "<h1>Home</h1>" in response.text
+    assert "Nothing planned tonight" in response.text
+    assert "Add your first recipe" in response.text
+    assert 'href="/recipes?import=1"' in response.text
+
+
+def test_home_lists_a_recipe_that_needs_a_shop(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Shop Pasta",
+            ingredients=["1 pound spaghetti"],
+            servings=2,
+            source_url="https://example.com/shop-pasta",
+        ),
+        source=RecipeSource.URL,
+    )
+    seeded_session.commit()
+    page = signed_in.get("/")
+    assert "Nothing planned tonight" in page.text
+    assert "Shop Pasta" in page.text
+    assert "Cook this" in page.text
+    assert "Missing 1–3" not in page.text
+    assert "Missing 4+" not in page.text
+
+
+def test_a_check_posted_from_home_returns_there(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken breast")
+    long_ago = datetime.now(UTC) - timedelta(days=400)
+    record_event(
+        seeded_session, web_user.id, chicken, reason=EventReason.MANUAL, delta=500.0,
+        occurred_at=long_ago,
+    )
+    get_or_create_item(seeded_session, web_user.id, chicken).last_confirmed_at = long_ago
+    seeded_session.commit()
+
+    home = signed_in.get("/").text
+    assert f'action="/pantry/{chicken.id}/check"' not in home
+    assert 'name="quantity"' not in home
+    assert "<span>Check</span>" not in home
+    form = check_form(signed_in.get("/pantry").text, chicken.id)
+    shown = input_value(form, "shown")
+    posted = signed_in.post(
+        f"/pantry/{chicken.id}/check",
+        data={"quantity": shown, "shown": shown, "next": "/"},
+    )
+    assert posted.headers["location"].startswith("/?changed=")
+    assert "Confirmed chicken breast" in signed_in.get(posted.headers["location"]).text
+    escaped = signed_in.post(
+        f"/pantry/{chicken.id}/check",
+        data={"quantity": shown, "shown": shown, "next": "https://example.com/x"},
+    )
+    assert escaped.headers["location"].startswith("/?changed=")
+    assert "example.com" not in escaped.headers["location"]

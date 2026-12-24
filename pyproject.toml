@@ -45,7 +45,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 addopts = "--strict-markers"
 
 [tool.ruff]
@@ -67,6 +67,9 @@ extend-immutable-calls = [
 # Alembic autogenerate emits one long call per column. This revision stays
 # byte-for-byte as applied; E501 is the only finding in it.
 "migrations/versions/583397610c73_initial_schema.py" = ["E501"]
+
+# The page-side JavaScript is kept as it reads in the browser console.
+"scripts/phone_cdp.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -2,23 +2,31 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tests.helpers import (
+    ing,
+    row_titles,
+)
 
+from souschef.core.inventory import record_event
 from souschef.core.recipes import save_imported_recipe
 from souschef.ingest.recipes.jsonld import RawRecipe
 from souschef.models import (
     CanonicalIngredient,
+    Cook,
+    EventReason,
     IngredientAlias,
     MealPlanEntry,
     MealSlot,
     Recipe,
     RecipeIngredient,
     RecipeSource,
+    User,
 )
 from souschef.web.templating import _fractions
 
@@ -243,3 +251,479 @@ def test_ignoring_a_line_drops_the_needs_naming_badge(
         f"/recipes/{recipe.id}/ignore", data={"raw_text": "no such line"}
     ).status_code == 404
 
+
+def test_recipe_pages_render(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Test Pasta",
+            ingredients=["1 pound spaghetti", "2 tablespoons olive oil"],
+            instructions="Boil. Toss.",
+            servings=2,
+            source_url="https://example.com/pasta",
+        ),
+        source=RecipeSource.URL,
+    )
+    seeded_session.commit()
+
+    assert "Test Pasta" in signed_in.get("/recipes").text
+
+    detail = signed_in.get(f"/recipes/{recipe.id}")
+    assert detail.status_code == 200
+    assert "spaghetti" in detail.text
+    assert "Boil." in detail.text
+
+
+def test_staples_show_as_staples_on_a_recipe(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Oiled Pasta",
+            ingredients=["1 pound spaghetti", "2 tablespoons olive oil"],
+            servings=2,
+            source_url="https://example.com/oiled",
+        ),
+        source=RecipeSource.URL,
+    )
+    seeded_session.commit()
+    page = signed_in.get(f"/recipes/{recipe.id}")
+    assert "Always have" in page.text
+    assert "olive oil" in page.text
+    assert "Wrong match" not in page.text
+    assert "Change match" in page.text
+    assert f'action="/recipes/{recipe.id}/match"' in page.text
+
+
+def test_missing_recipe_is_404(signed_in: TestClient) -> None:
+    assert signed_in.get("/recipes/99999").status_code == 404
+
+
+def test_a_recipe_can_be_planned_from_its_own_page(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Plan From Detail",
+            ingredients=["1 pound spaghetti"],
+            servings=2,
+            source_url="https://example.com/plan-from-detail",
+        ),
+        source=RecipeSource.URL,
+    )
+    seeded_session.commit()
+
+    page = signed_in.get(f"/recipes/{recipe.id}")
+    assert 'action="/plan/add"' in page.text
+    assert 'name="plan_date"' in page.text
+
+
+def test_recipes_can_be_searched_and_a_shared_url_prefills_the_importer(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    for title in ("Lemon Chicken", "Bean Stew"):
+        save_imported_recipe(
+            seeded_session,
+            web_user.id,
+            RawRecipe(
+                title=title,
+                ingredients=["1 pound spaghetti"],
+                servings=2,
+                source_url=f"https://example.com/{title.replace(' ', '-')}",
+            ),
+            source=RecipeSource.URL,
+        )
+    seeded_session.commit()
+
+    found = signed_in.get("/recipes", params={"q": "lemon"}).text
+    assert "Lemon Chicken" in found
+    assert "Bean Stew" not in found
+
+    shared = signed_in.get("/recipes", params={"import_url": "https://cooking.nytimes.com/recipes/9"})
+    assert 'value="https://cooking.nytimes.com/recipes/9"' in shared.text
+    assert 'id="import-recipe"' in shared.text
+    assert "data-open" in shared.text
+
+
+def test_a_wrong_recipe_match_can_be_corrected_on_the_recipe(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Mirin Dish",
+            ingredients=["2 Tbsp zzqx"],
+            servings=2,
+            source_url="https://example.com/mirin",
+        ),
+        source=RecipeSource.URL,
+    )
+    seeded_session.commit()
+    line = recipe.ingredients[0]
+    assert line.ingredient_id is None
+    before = signed_in.get(f"/recipes/{recipe.id}").text
+    assert "Wrong match" not in before
+    assert f'action="/recipes/{recipe.id}/match"' in before
+    assert "steak" not in before
+
+    corrected = signed_in.post(
+        f"/recipes/{recipe.id}/match",
+        data={"raw_text": line.raw_text, "name": "zzqx"},
+    )
+    assert corrected.status_code == 303
+    seeded_session.expire_all()
+    saved = seeded_session.get(Recipe, recipe.id)
+    assert saved.ingredients[0].ingredient.name == "zzqx"
+    learned = seeded_session.scalars(select(IngredientAlias)).all()
+    assert any(alias.raw_text.casefold() == "zzqx" for alias in learned)
+    assert not any("tbsp" in alias.raw_text.casefold() for alias in learned)
+
+    signed_in.post(
+        "/plan/add",
+        data={"recipe_id": recipe.id, "servings": 2, "plan_date": date.today().isoformat()},
+    )
+    assert "steak" not in signed_in.get("/shopping").text.casefold()
+
+
+def test_recipe_naming_uses_the_picker(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Naming",
+            ingredients=["1 pound spaghetti", "2 Tbsp zzqx mystery"],
+            servings=2,
+            source_url="https://example.com/naming",
+        ),
+        source=RecipeSource.URL,
+    )
+    seeded_session.commit()
+
+    page = signed_in.get(f"/recipes/{recipe.id}").text
+    assert "<datalist" not in page
+    assert page.count('data-picker-submit="name"') >= 2
+
+    saved = signed_in.post(
+        f"/recipes/{recipe.id}/match",
+        data={"raw_text": "2 Tbsp zzqx mystery", "name": "paprika"},
+    )
+    assert saved.status_code == 303
+    assert "Saved. That line is now paprika." in signed_in.get(saved.headers["location"]).text
+
+
+def test_recipe_search_matches_an_ingredient(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Weeknight Pasta",
+            ingredients=["3 cloves garlic"],
+            servings=2,
+            source_url="https://example.com/weeknight-pasta",
+        ),
+        source=RecipeSource.URL,
+    )
+    save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Plain Toast",
+            ingredients=["1 slice bread"],
+            servings=1,
+            source_url="https://example.com/plain-toast",
+        ),
+        source=RecipeSource.URL,
+    )
+    seeded_session.commit()
+
+    found = signed_in.get("/recipes", params={"q": "garlic"}).text
+    assert "Weeknight Pasta" in found
+    assert "Plain Toast" not in found
+
+
+def test_recipe_page_agrees_with_the_list_about_spoiled_stock(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(
+            title="Old Chicken",
+            ingredients=["1 pound chicken thighs", "1 pound spaghetti"],
+            servings=1,
+            source_url="https://example.com/old-chicken",
+        ),
+        source=RecipeSource.URL,
+    )
+    record_event(
+        seeded_session,
+        web_user.id,
+        ing(seeded_session, "chicken thigh"),
+        reason=EventReason.PURCHASE,
+        delta=907,
+        occurred_at=datetime.now(UTC) - timedelta(days=60),
+    )
+    record_event(
+        seeded_session,
+        web_user.id,
+        ing(seeded_session, "spaghetti"),
+        reason=EventReason.MANUAL,
+        level=0,
+    )
+    seeded_session.commit()
+
+    assert "Missing 2" in signed_in.get("/recipes").text
+
+    page = signed_in.get(f"/recipes/{recipe.id}").text
+    assert "probably gone" not in page.casefold()
+    assert "Wrong match" not in page
+    assert "have none" in page
+    assert 'class="badge good"' not in page
+    assert 'have <span class="num">2 lb</span>?' in page
+
+
+def test_the_form_creates_a_recipe(signed_in: TestClient, seeded_session: Session) -> None:
+    blank = signed_in.post(
+        "/recipes",
+        data={"title": "  ", "servings": "2", "ingredients": "1 pound spaghetti"},
+    )
+    assert blank.status_code == 400
+    assert "Enter a title." in blank.text
+
+    page = signed_in.get("/recipes").text
+    assert 'href="/recipes/new"' in page
+    assert "Add a recipe" in page
+    assert "Paste recipe" in page
+    form = signed_in.get("/recipes/new")
+    assert form.status_code == 200
+    assert "Add a recipe" in form.text
+    for name in ("title", "servings", "minutes", "source_url", "ingredients", "method"):
+        assert f'name="{name}"' in form.text
+
+    created = signed_in.post(
+        "/recipes",
+        data={
+            "title": "Weeknight noodles",
+            "servings": "2",
+            "minutes": "25",
+            "source_url": "https://example.com/noodles",
+            "ingredients": "1 pound spaghetti\n2 tablespoons olive oil",
+            "method": "Boil the water.\nToss.",
+        },
+    )
+    assert created.status_code == 303
+    seeded_session.expire_all()
+    recipe = seeded_session.scalar(select(Recipe).where(Recipe.title == "Weeknight noodles"))
+    assert recipe is not None
+    assert recipe.source == RecipeSource.MANUAL
+    assert recipe.external_id is None
+    assert recipe.servings == 2
+    assert recipe.total_minutes == 25
+    assert recipe.source_url == "https://example.com/noodles"
+    assert recipe.instructions == "Boil the water.\n\nToss."
+    assert [line.raw_text for line in recipe.ingredients] == [
+        "1 pound spaghetti",
+        "2 tablespoons olive oil",
+    ]
+    assert all(line.ingredient_id is not None for line in recipe.ingredients)
+
+    detail = signed_in.get(created.headers["location"])
+    assert detail.status_code == 200
+    assert "Weeknight noodles" in detail.text
+    assert 'class="toast"' in detail.text
+    assert f'href="/recipes/{recipe.id}/edit"' in detail.text
+
+
+def test_editing_one_line_rematches_only_that_line(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    onion = ing(seeded_session, "yellow onion")
+    spaghetti = ing(seeded_session, "spaghetti")
+    recipe = Recipe(
+        user_id=web_user.id,
+        title="Onion stew",
+        servings=4,
+        source=RecipeSource.MANUAL,
+        instructions="Simmer.",
+    )
+    seeded_session.add(recipe)
+    seeded_session.flush()
+    first = RecipeIngredient(
+        recipe_id=recipe.id,
+        position=0,
+        raw_text="2 onions",
+        ingredient_id=spaghetti.id,
+        match_confidence=0.42,
+        quantity=2,
+        unit="count",
+    )
+    second = RecipeIngredient(
+        recipe_id=recipe.id,
+        position=1,
+        raw_text="2 onions",
+        ingredient_id=onion.id,
+        match_confidence=0.17,
+        quantity=2,
+        unit="count",
+    )
+    seeded_session.add_all([
+        first,
+        second,
+        RecipeIngredient(
+            recipe_id=recipe.id,
+            position=2,
+            raw_text="1 carrot",
+            match_confidence=0.05,
+        ),
+    ])
+    seeded_session.commit()
+    first_id, second_id = first.id, second.id
+
+    saved = signed_in.post(
+        f"/recipes/{recipe.id}",
+        data={
+            "title": "Onion stew",
+            "servings": "4",
+            "minutes": "",
+            "ingredients": "2 onions\n2 onions\n1 lb chicken breast",
+            "method": "Simmer.",
+        },
+    )
+    assert saved.status_code == 303
+
+    seeded_session.expire_all()
+    lines = list(seeded_session.get(Recipe, recipe.id).ingredients)
+    assert [line.raw_text for line in lines] == [
+        "2 onions",
+        "2 onions",
+        "1 lb chicken breast",
+    ]
+    kept = {line.id: line for line in lines}
+    assert kept[first_id].ingredient_id == spaghetti.id
+    assert kept[first_id].match_confidence == pytest.approx(0.42)
+    assert kept[second_id].ingredient_id == onion.id
+    assert kept[second_id].match_confidence == pytest.approx(0.17)
+    changed = next(line for line in lines if line.id not in {first_id, second_id})
+    assert changed.ingredient is not None
+    assert changed.ingredient.name == "chicken breast"
+
+
+def test_editing_a_planned_recipe_updates_the_shopping_list(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    created = signed_in.post(
+        "/recipes",
+        data={
+            "title": "Planned stew",
+            "servings": "4",
+            "ingredients": "1 pound spaghetti\n2 onions",
+            "method": "Simmer.",
+        },
+    )
+    assert created.status_code == 303
+    seeded_session.expire_all()
+    recipe = seeded_session.scalar(select(Recipe).where(Recipe.title == "Planned stew"))
+    assert recipe is not None
+    seeded_session.add(
+        MealPlanEntry(
+            user_id=web_user.id,
+            plan_date=date.today(),
+            slot=MealSlot.DINNER,
+            recipe_id=recipe.id,
+            servings=4,
+        )
+    )
+    seeded_session.commit()
+
+    before = signed_in.get("/shopping").text
+    assert "spaghetti" in before
+    assert "yellow onion" in before
+    assert "chicken breast" not in before
+
+    edited = signed_in.post(
+        f"/recipes/{recipe.id}",
+        data={
+            "title": "Planned stew",
+            "servings": "4",
+            "ingredients": "1 pound spaghetti\n1 lb chicken breast",
+            "method": "Simmer.",
+        },
+    )
+    assert edited.status_code == 303
+    after = signed_in.get("/shopping").text
+    assert "spaghetti" in after
+    assert "chicken breast" in after
+    assert "yellow onion" not in after
+
+
+def test_archive_hides_the_recipe_and_undo_restores_it(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    from souschef.planning.suggest import suggest
+
+    recipe = Recipe(
+        user_id=web_user.id,
+        title="Archive Me Stew",
+        servings=2,
+        source=RecipeSource.MANUAL,
+        last_cooked_at=datetime(2024, 6, 1, tzinfo=UTC),
+    )
+    seeded_session.add(recipe)
+    seeded_session.flush()
+    entry = MealPlanEntry(
+        user_id=web_user.id,
+        plan_date=date.today(),
+        slot=MealSlot.DINNER,
+        recipe_id=recipe.id,
+        servings=2,
+    )
+    cook = Cook(
+        user_id=web_user.id,
+        recipe_id=recipe.id,
+        servings=2,
+        cooked_at=datetime.now(UTC),
+    )
+    seeded_session.add_all([entry, cook])
+    seeded_session.commit()
+    assert recipe.title in signed_in.get("/recipes").text
+    assert recipe.title in row_titles(signed_in.get("/pick/recipe").text)
+
+    archived = signed_in.post(f"/recipes/{recipe.id}/archive")
+    assert archived.status_code == 303
+    page = signed_in.get(archived.headers["location"])
+    assert page.status_code == 200
+    assert 'class="toast"' in page.text
+    assert "Undo" in page.text
+    assert f'action="/recipes/{recipe.id}/restore"' in page.text
+    list_html = page.text.split('id="recipe-list"', 1)[1]
+    assert recipe.title not in list_html
+    assert recipe.title not in row_titles(signed_in.get("/pick/recipe").text)
+    assert recipe.title not in signed_in.get("/pick/recipe", params={"q": "Archive Me"}).text
+
+    seeded_session.expire_all()
+    assert all(item.recipe.id != recipe.id for item in suggest(seeded_session, web_user.id))
+    assert seeded_session.get(MealPlanEntry, entry.id) is not None
+    assert seeded_session.get(Cook, cook.id) is not None
+    assert seeded_session.get(Recipe, recipe.id).is_archived is True
+    plan = signed_in.get("/plan").text
+    assert f'value="r:{recipe.id}"' not in plan
+    assert recipe.title in plan
+
+    restored = signed_in.post(f"/recipes/{recipe.id}/restore")
+    assert restored.status_code == 303
+    seeded_session.expire_all()
+    assert seeded_session.get(Recipe, recipe.id).is_archived is False
+    assert recipe.title in signed_in.get("/recipes").text
+    assert any(item.recipe.id == recipe.id for item in suggest(seeded_session, web_user.id))

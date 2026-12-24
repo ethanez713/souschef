@@ -18,12 +18,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tests.conftest import WEB_USERNAME
+from tests.helpers import ing
 
 from souschef.core.inventory import get_or_create_item, pantry_view, record_event
 from souschef.core.recipes import save_imported_recipe
 from souschef.ingest.recipes.jsonld import RawRecipe
 from souschef.models import (
-    CanonicalIngredient,
     EventReason,
     MealPlanEntry,
     MealSlot,
@@ -33,12 +33,6 @@ from souschef.models import (
     StoredCredential,
     User,
 )
-
-
-def ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None
-    return found
 
 
 @pytest.fixture

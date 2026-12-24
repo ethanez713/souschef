@@ -23,7 +23,7 @@ Access control is the network boundary, not a credential:
   project if a signed-out visitor ever reaches the app. Never connect the repo to Vercel's
   git integration or relax the setting; both skip that check.
 
-`tests/test_web.py` (`test_home_needs_no_cookie`, `test_account_pages_are_gone`) and
+`tests/test_app_shell.py` (`test_home_needs_no_cookie`, `test_account_pages_are_gone`) and
 `tests/test_local_setup.py` (`test_serve_refuses_a_non_loopback_host`),
 `tests/test_hosting.py` and `tests/test_deploy_vercel.py` pin this; don't delete or weaken
 them.

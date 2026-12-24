@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tests.helpers import ing
 
 from souschef.core.inventory import get_or_create_item, record_event
 from souschef.core.matching import IngredientMatcher
@@ -49,10 +50,6 @@ def imported(seeded_session: Session, recipe_html: str, owner: int) -> Recipe:
     return save_imported_recipe(seeded_session, owner, raw, source=RecipeSource.URL)
 
 
-def ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None, name
-    return found
 
 
 def stock(

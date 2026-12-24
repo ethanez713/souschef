@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tests.helpers import ing, shop_item_id
 
 from souschef.core.inventory import physical_of, record_event
 from souschef.core.recipes import save_imported_recipe
@@ -24,12 +25,6 @@ from souschef.models import (
     User,
 )
 from souschef.planning.shopping import listed_purchase
-
-
-def ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None
-    return found
 
 
 def _save(session: Session, user: User, title: str, ingredients: list[str]):
@@ -65,13 +60,6 @@ def _plan(session: Session, user: User, title: str, ingredients: list[str]) -> N
     session.commit()
 
 
-def _shop_item_id(html: str, label: str) -> int:
-    marker = re.search(rf">\s*{re.escape(label)}\s*<", html)
-    assert marker is not None, label
-    window = html[max(0, marker.start() - 1200) : marker.start()]
-    found = re.findall(r'action="/shopping/item/(\d+)/check"', window)
-    assert found, label
-    return int(found[-1])
 
 
 def _input_value(html: str, element_id: str) -> str:
@@ -172,7 +160,7 @@ def test_black_beans_sheet_unit_round_trips(
     page = signed_in.get("/shopping").text
     assert '<span class="num">2 cans</span>' in page
 
-    item_id = _shop_item_id(page, "black beans")
+    item_id = shop_item_id(page, "black beans")
     amount = _input_value(page, f"shop-amt-{item_id}")
     unit = _input_value(page, f"shop-unit-{item_id}")
     assert amount == "2"

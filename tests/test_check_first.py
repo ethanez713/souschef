@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from tests.helpers import ing, shop_item_id
 
 from souschef.core.inventory import physical_of, record_event
 from souschef.core.recipes import save_imported_recipe
 from souschef.core.units import to_base
 from souschef.ingest.recipes.jsonld import RawRecipe
 from souschef.models import (
-    CanonicalIngredient,
     EventReason,
     InventoryEvent,
     MealPlanEntry,
@@ -28,12 +27,6 @@ from souschef.models import (
 from souschef.models.planning import ItemSource
 from souschef.planning.shopping import check_first_rows, live_list
 from souschef.web.common import horizon
-
-
-def ing(session: Session, name: str) -> CanonicalIngredient:
-    found = session.scalar(select(CanonicalIngredient).where(CanonicalIngredient.name == name))
-    assert found is not None, name
-    return found
 
 
 def _plan(session: Session, user: User, title: str, ingredients: list[str], url: str) -> None:
@@ -68,13 +61,6 @@ def _events(session: Session, user_id: int, ingredient_id: int) -> list[Inventor
     )
 
 
-def _shop_item_id(html: str, label: str) -> int:
-    marker = re.search(rf">\s*{re.escape(label)}\s*<", html)
-    assert marker is not None, label
-    window = html[max(0, marker.start() - 1200) : marker.start()]
-    found = re.findall(r'action="/shopping/item/(\d+)/check"', window)
-    assert found, label
-    return int(found[-1])
 
 
 def test_have_it_on_an_unknown_writes_one_manual_and_drops_the_row(
@@ -134,12 +120,12 @@ def test_need_it_writes_manual_zero_and_the_line_survives_a_rebuild(
     ]
 
     page = signed_in.get("/shopping").text
-    item_id = _shop_item_id(page, "chicken thigh")
+    item_id = shop_item_id(page, "chicken thigh")
     assert f'action="/shopping/check/{chicken.id}/need"' not in page
 
     signed_in.post("/shopping/generate")
     again = signed_in.get("/shopping").text
-    assert _shop_item_id(again, "chicken thigh") == item_id
+    assert shop_item_id(again, "chicken thigh") == item_id
     assert "chicken thigh" in again
 
 

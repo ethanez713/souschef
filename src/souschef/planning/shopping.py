@@ -320,7 +320,7 @@ def _planned_entries(
                 MealPlanEntry.plan_date >= covers_from,
                 MealPlanEntry.plan_date <= covers_to,
             )
-            .order_by(MealPlanEntry.plan_date)
+            .order_by(MealPlanEntry.plan_date, MealPlanEntry.id)
         ).all()
     )
 
@@ -637,18 +637,26 @@ def stock_ticked_items(
     return added, event_ids
 
 
+@dataclass(frozen=True)
+class _ManualPurchase:
+    ingredient: CanonicalIngredient | None
+    quantity: float | None = None
+    unit: str | None = None
+    note: str | None = None
+    needed_qty: float = 0.0
+    needed_unit: str | None = None
+
+
 def _amount_only(
     ingredient: CanonicalIngredient | None, amount: float | None
-) -> tuple[
-    CanonicalIngredient | None, float | None, str | None, str | None, float, str | None
-]:
+) -> _ManualPurchase:
     if ingredient is not None and amount is None:
-        purchase_qty, purchase_unit, purchase_note = _one_package(ingredient)
-        return ingredient, purchase_qty, purchase_unit, purchase_note, 0.0, ingredient.base_unit
+        quantity, unit, note = _one_package(ingredient)
+        return _ManualPurchase(ingredient, quantity, unit, note, needed_unit=ingredient.base_unit)
     if amount is not None:
-        purchase_unit = ingredient.base_unit if ingredient is not None else "count"
-        return ingredient, amount, purchase_unit, None, amount, purchase_unit
-    return ingredient, None, None, None, 0.0, None
+        unit = ingredient.base_unit if ingredient is not None else "count"
+        return _ManualPurchase(ingredient, amount, unit, needed_qty=amount, needed_unit=unit)
+    return _ManualPurchase(ingredient)
 
 
 def _manual_purchase(
@@ -659,9 +667,7 @@ def _manual_purchase(
     unit: str | None,
     package_qty: str | None,
     package_unit: str | None,
-) -> tuple[
-    CanonicalIngredient | None, float | None, str | None, str | None, float, str | None
-]:
+) -> _ManualPurchase:
     typed = (unit or "").strip()
     noun = ingredient.count_noun if ingredient is not None else None
     if count_noun_measure(typed, noun):
@@ -700,9 +706,15 @@ def _manual_purchase(
 
     if resolved.packages is not None:
         base = ingredient.base_unit if ingredient is not None else None
-        return ingredient, resolved.packages, PACKAGE_COUNT_UNIT, None, 0.0, base
+        return _ManualPurchase(ingredient, resolved.packages, PACKAGE_COUNT_UNIT, needed_unit=base)
     purchase_unit = resolved.unit or "count"
-    return ingredient, resolved.quantity, purchase_unit, None, resolved.quantity, purchase_unit
+    return _ManualPurchase(
+        ingredient,
+        resolved.quantity,
+        purchase_unit,
+        needed_qty=resolved.quantity,
+        needed_unit=purchase_unit,
+    )
 
 
 def edited_purchase(
@@ -762,72 +774,51 @@ def add_manual_item(
     catalog_aisle = ingredient.aisle if ingredient is not None else None
     aisle = catalog_aisle or DEFAULT_AISLE
 
-    for item in shopping_list.items:
-        if not item.is_skipped and item.label.casefold() == label.casefold():
+    for row in shopping_list.items:
+        if not row.is_skipped and row.label.casefold() == label.casefold():
             raise ShoppingError(f"{label} is already on the list.")
 
     try:
-        (
-            ingredient,
-            purchase_qty,
-            purchase_unit,
-            purchase_note,
-            needed_qty,
-            needed_unit,
-        ) = _manual_purchase(
+        purchase = _manual_purchase(
             session, ingredient, clean, amount, unit, package_qty, package_unit
         )
     except InputUnitError as exc:
         raise ShoppingError(str(exc)) from exc
 
+    ingredient = purchase.ingredient
     if ingredient is not None:
         label = ingredient.name
         aisle = ingredient.aisle or DEFAULT_AISLE
 
-    revived = None
-    for item in shopping_list.items:
-        if not item.is_skipped:
-            continue
-        same_ingredient = ingredient is not None and item.ingredient_id == ingredient.id
-        same_label = item.label.casefold() == label.casefold()
-        if same_ingredient or same_label:
-            revived = item
-            break
-    if revived is not None:
-        revived.ingredient_id = ingredient.id if ingredient is not None else None
-        revived.label = label
-        revived.needed_qty = needed_qty
-        revived.needed_unit = needed_unit
-        revived.purchase_qty = purchase_qty
-        revived.purchase_unit = purchase_unit
-        revived.purchase_note = purchase_note
-        revived.source = ItemSource.MANUAL
-        revived.amount_edited = amount is not None
-        revived.driven_by = "added by you"
-        revived.aisle = aisle
-        revived.is_checked = False
-        revived.is_stocked = False
-        revived.is_skipped = False
-        session.flush()
-        return revived
-
-    item = ShoppingListItem(
-        ingredient_id=ingredient.id if ingredient is not None else None,
-        label=label,
-        needed_qty=needed_qty,
-        needed_unit=needed_unit,
-        purchase_qty=purchase_qty,
-        purchase_unit=purchase_unit,
-        purchase_note=purchase_note,
-        amount_edited=amount is not None,
-        source=ItemSource.MANUAL,
-        driven_by="added by you",
-        aisle=aisle,
-        is_checked=False,
-        is_stocked=False,
-        is_skipped=False,
+    item = next(
+        (
+            row
+            for row in shopping_list.items
+            if row.is_skipped
+            and (
+                (ingredient is not None and row.ingredient_id == ingredient.id)
+                or row.label.casefold() == label.casefold()
+            )
+        ),
+        None,
     )
-    shopping_list.items.append(item)
+    if item is None:
+        item = ShoppingListItem()
+        shopping_list.items.append(item)
+    item.ingredient_id = ingredient.id if ingredient is not None else None
+    item.label = label
+    item.needed_qty = purchase.needed_qty
+    item.needed_unit = purchase.needed_unit
+    item.purchase_qty = purchase.quantity
+    item.purchase_unit = purchase.unit
+    item.purchase_note = purchase.note
+    item.amount_edited = amount is not None
+    item.source = ItemSource.MANUAL
+    item.driven_by = "added by you"
+    item.aisle = aisle
+    item.is_checked = False
+    item.is_stocked = False
+    item.is_skipped = False
     session.flush()
     return item
 
@@ -839,19 +830,9 @@ def unnamed_recipe_lines(
 
     Each tuple is ``(recipe_id, title, raw_text)``.
     """
-    entries = session.scalars(
-        select(MealPlanEntry)
-        .options(selectinload(MealPlanEntry.recipe).selectinload(Recipe.ingredients))
-        .where(
-            MealPlanEntry.user_id == user_id,
-            MealPlanEntry.plan_date >= covers_from,
-            MealPlanEntry.plan_date <= covers_to,
-        )
-        .order_by(MealPlanEntry.plan_date, MealPlanEntry.id)
-    ).all()
     seen: set[tuple[int, str]] = set()
     lines: list[tuple[int, str, str]] = []
-    for entry in entries:
+    for entry in _planned_entries(session, user_id, covers_from, covers_to):
         if entry.recipe is None or entry.cooked_at is not None or entry.skipped_at is not None:
             continue
         requirements = recipe_requirements(session, entry.recipe, servings=entry.servings)

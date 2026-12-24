@@ -421,7 +421,7 @@ button.notice:active { background: var(--warning-soft); color: var(--text-body);
 .shortfall { margin: var(--sp-2) 0 var(--sp-3); }
 .plan-days { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
 .name-step { margin-top: var(--sp-4); }
-.name-step form { margin: var(--sp-2) 0 0; }
+.name-ignore { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; color: var(--text-muted); }
 .name-step .picker { margin-bottom: var(--sp-2); }
 table { border-collapse: collapse; }
 td { padding: var(--sp-2) 0; border-top: 1px solid var(--border-subtle); vertical-align: middle; }

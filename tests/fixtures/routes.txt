@@ -39,6 +39,7 @@ POST /recipes/{recipe_id}/cooked
 POST /recipes/{recipe_id}/cooks/{cook_id}/undo
 POST /recipes/{recipe_id}/ignore
 POST /recipes/{recipe_id}/match
+POST /recipes/{recipe_id}/names
 POST /recipes/{recipe_id}/restore
 POST /recipes/{recipe_id}/servings
 POST /settings/nyt-cookie

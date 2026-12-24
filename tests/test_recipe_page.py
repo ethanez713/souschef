@@ -764,3 +764,27 @@ def test_an_archived_recipe_can_be_found_and_restored(
     page = signed_in.get("/recipes").text
     assert "Archived (" not in page
     assert "Easy Meatloaf" in page
+
+
+def test_every_answer_on_the_naming_sheet_is_saved_together(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    raws = ["2 Tbsp zzqx", "1 cup wibble", "a glug of plonk", "3 blorps"]
+    recipe = _saved(seeded_session, web_user.id, "Four Strangers", raws)
+
+    signed_in.post(
+        f"/recipes/{recipe.id}/names",
+        data={
+            "raw_text": raws,
+            "name": ["chicken thigh", "", "", "yellow onion"],
+            "ignore": ["a glug of plonk"],
+        },
+    )
+
+    seeded_session.expire_all()
+    lines = {line.raw_text: line for line in seeded_session.get(Recipe, recipe.id).ingredients}
+    assert lines["2 Tbsp zzqx"].ingredient.name == "chicken thigh"
+    assert lines["3 blorps"].ingredient.name == "yellow onion"
+    assert lines["a glug of plonk"].is_ignored is True
+    assert lines["1 cup wibble"].ingredient is None
+    assert "1 line needs naming" in signed_in.get(f"/recipes/{recipe.id}").text

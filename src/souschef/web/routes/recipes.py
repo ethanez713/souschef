@@ -484,7 +484,8 @@ def paste_recipe(
             request,
             "import_result.html",
             error=(
-                "No recipe found in that text. Start with the title, then the ingredient lines."
+                "No recipe found in that text. Put the title first, then one ingredient per line, "
+                "then a blank line, then the method."
             ),
             text=text,
         )
@@ -545,6 +546,40 @@ def correct_recipe_match(
     return RedirectResponse(
         f"/recipes/{recipe.id}?saved={quote(name.strip())}", status_code=303
     )
+
+
+@router.post("/recipes/{recipe_id}/names")
+def name_lines(
+    request: Request,
+    recipe_id: int,
+    raw_text: list[str] = Form([]),
+    name: list[str] = Form([]),
+    ignore: list[str] = Form([]),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    """Every answer on the naming sheet at once. A line left blank stays unnamed."""
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
+    unnamed = [line for line in recipe.ingredients if line.ingredient_id is None]
+    for raw, food in zip(raw_text, name, strict=False):
+        lines = [line for line in unnamed if line.raw_text == raw]
+        if not lines:
+            continue
+        if raw in ignore:
+            for line in lines:
+                line.is_ignored = True
+        elif food.strip():
+            try:
+                name_recipe_lines(db, raw, food, lines)
+            except UnitConversionError as exc:
+                db.rollback()
+                message = f"{raw}: {kitchen_unit_message(exc, lines[0].unit or '')}"
+                return _recipe_page(
+                    request, db, user, recipe, match_error=message, status_code=400
+                )
+    db.flush()
+    sync_shopping(db, user.id)
+    return RedirectResponse(f"/recipes/{recipe.id}?toast=Saved", status_code=303)
 
 
 @router.post("/recipes/{recipe_id}/servings")

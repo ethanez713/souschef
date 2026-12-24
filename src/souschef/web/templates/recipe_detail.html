@@ -57,25 +57,20 @@
       <span>{{ unmatched }} {{ 'line needs' if unmatched == 1 else 'lines need' }} naming</span>
     </button>
     {% call sheet('needs-naming', 'Needs naming') %}
-      {% set step = namespace(i=0) %}
+      <p class="note">SousChef doesn't know {{ 'this food' if unmatched == 1 else 'these foods' }}. Say what {{ 'it is' if unmatched == 1 else 'each one is' }}, and it can be counted and put on your list.</p>
+      <form method="post" action="/recipes/{{ recipe.id }}/names">
       {% for line_row in rows %}
         {% if line_row.req is none and line_row.line and not line_row.line.is_ignored %}
-          {% set step.i = step.i + 1 %}
           <section class="name-step">
-            <p class="meta"><span class="num">{{ step.i }}</span> of <span class="num">{{ unmatched }}</span></p>
             <p>{{ line_row.raw|fractions }}</p>
-            <form method="post" action="/recipes/{{ recipe.id }}/match">
-              <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
-              {{ picker('name', 'This is', 'ingredient', submit='name', dialog='name-line-' ~ line_row.line.id) }}
-              <button class="primary" type="submit">Save</button>
-            </form>
-            <form method="post" action="/recipes/{{ recipe.id }}/ignore">
-              <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
-              <button type="submit">Ignore</button>
-            </form>
+            <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
+            {{ picker('name', 'This is', 'ingredient', submit='name', dialog='name-line-' ~ line_row.line.id) }}
+            <label class="name-ignore"><input type="checkbox" name="ignore" value="{{ line_row.raw }}"> Ignore this line</label>
           </section>
         {% endif %}
       {% endfor %}
+        <button class="block primary" type="submit">Save</button>
+      </form>
     {% endcall %}
   {% endif %}
 
@@ -129,6 +124,10 @@
           <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
           {{ picker('name', 'This is', 'ingredient', submit='name', dialog='match-pick-' ~ loop.index) }}
           <button type="submit">Save</button>
+        </form>
+        <form method="post" action="/recipes/{{ recipe.id }}/ignore">
+          <input type="hidden" name="raw_text" value="{{ line_row.raw }}">
+          <button type="submit">Ignore this line</button>
         </form>
       {% endcall %}
     {% endif %}

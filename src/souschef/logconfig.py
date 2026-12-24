@@ -64,7 +64,9 @@ class _ScrubbingFormatter(logging.Formatter):
 def configure(level: str | None = None, *, force: bool = False) -> None:
     """Install handlers on the root logger. Safe to call more than once."""
     root = logging.getLogger()
-    if root.handlers and not force:
+    # A host process may have put its own handler on the root logger already. That one
+    # neither scrubs nor adds the request id, so only our own counts as configured.
+    if not force and any(isinstance(h.formatter, _ScrubbingFormatter) for h in root.handlers):
         return
     if force:
         for handler in list(root.handlers):

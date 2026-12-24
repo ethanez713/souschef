@@ -84,6 +84,22 @@ def test_configure_is_idempotent() -> None:
     assert len(logging.getLogger().handlers) == before
 
 
+def test_a_host_process_handler_does_not_stop_ours_being_installed() -> None:
+    root = logging.getLogger()
+    before = list(root.handlers)
+    host = logging.StreamHandler()
+    root.handlers = [host]
+    try:
+        configure()
+        ours = [handler for handler in root.handlers if handler is not host]
+        assert len(ours) == 1
+        record = logging.LogRecord("t", logging.INFO, "", 0, "password=hunter2x", (), None)
+        assert ours[0].filter(record)
+        assert "hunter2x" not in ours[0].format(record)
+    finally:
+        root.handlers = before
+
+
 def test_warnings_reach_the_log(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger="souschef.test"):
         get_logger("souschef.test").warning("something looks wrong: %d", 42)

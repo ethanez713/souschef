@@ -44,10 +44,10 @@
     {{ plan_form(recipe, days, today, cook_servings) }}
     <a class="btn" href="/recipes/{{ recipe.id }}/edit">Edit</a>
   </div>
-  <form class="stepper" method="post" action="/recipes/{{ recipe.id }}/servings" aria-label="Servings">
-    <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings - 1 }}" aria-label="Fewer servings"{% if cook_servings <= 1 %} disabled{% endif %}>−</button>
+  <form class="stepper" method="post" action="/recipes/{{ recipe.id }}/servings" aria-label="Servings" data-servings="{{ max_servings }}">
+    <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings - 1 }}" data-by="-1" aria-label="Fewer servings"{% if cook_servings <= 1 %} disabled{% endif %}>−</button>
     <span class="num">{{ cook_servings }}</span>
-    <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings + 1 }}" aria-label="More servings"{% if cook_servings >= max_servings %} disabled{% endif %}>+</button>
+    <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings + 1 }}" data-by="1" aria-label="More servings"{% if cook_servings >= max_servings %} disabled{% endif %}>+</button>
     <span class="stepper-label">servings</span>
   </form>
 
@@ -161,4 +161,5 @@
   </form>
   {% endif %}
 </main>
+<script src="{{ static_url('servings.js') }}" defer></script>
 {% endblock %}

@@ -59,12 +59,11 @@
         </form>
       {% endif %}
       {% if e.recipe and not e.cooked_at and not e.skipped_at %}
-        {# htmx swaps only this stepper from the redirected page, so the sheet stays open. #}
         <form method="post" action="/plan/{{ e.id }}/servings" class="stepper" id="serv-{{ e.id }}" aria-label="Servings for {{ e.recipe.title }}"
-              hx-post="/plan/{{ e.id }}/servings" hx-target="#serv-{{ e.id }}" hx-select="#serv-{{ e.id }}" hx-swap="outerHTML">
-          <button class="stepper-btn" type="submit" name="servings" value="{{ e.servings - 1 }}" aria-label="Fewer servings"{% if e.servings <= 1 %} disabled{% endif %}>−</button>
+              data-servings="{{ max_servings }}" data-stay>
+          <button class="stepper-btn" type="submit" name="servings" value="{{ e.servings - 1 }}" data-by="-1" aria-label="Fewer servings"{% if e.servings <= 1 %} disabled{% endif %}>−</button>
           <span class="num">{{ e.servings }}</span>
-          <button class="stepper-btn" type="submit" name="servings" value="{{ e.servings + 1 }}" aria-label="More servings"{% if e.servings >= 50 %} disabled{% endif %}>+</button>
+          <button class="stepper-btn" type="submit" name="servings" value="{{ e.servings + 1 }}" data-by="1" aria-label="More servings"{% if e.servings >= max_servings %} disabled{% endif %}>+</button>
           <span class="stepper-label">servings</span>
         </form>
       {% endif %}
@@ -187,4 +186,5 @@
 </script>
 {% endif %}
 <script src="{{ static_url('plan.js') }}" defer></script>
+<script src="{{ static_url('servings.js') }}" defer></script>
 {% endblock %}

@@ -265,6 +265,7 @@ def plan_page(
         entry_cooks=_standing_cooks(db, user.id, entries),
         open_day=_parse_day(day),
         note_max=_TITLE_MAX,
+        max_servings=MAX_SERVINGS,
     )
 
 

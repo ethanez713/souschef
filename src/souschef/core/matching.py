@@ -48,8 +48,6 @@ class MatchResult:
     name: str | None
     confidence: float
     method: MatchMethod
-    # Runners-up, so the review UI can offer a picklist instead of a text box.
-    alternatives: tuple[tuple[int, str, float], ...] = ()
 
     @property
     def is_auto(self) -> bool:
@@ -83,10 +81,6 @@ _NOISE_WORDS = {
     # Variety and doneness words. "long-grain" and "uncooked" describe the
     # rice; they are not a different food. "wedge" is how a lemon was cut.
     "uncooked", "unsoaked", "wedge", "wedges",
-    # "juice of 1 lemon" is a lemon. There is no separate juice in the catalog,
-    # and leaving the word on makes "pomegranate juice" look like whatever juice
-    # scored highest.
-    "juice", "juices",
     # Measurement words. These survive quantity-stripping when written out
     # ("1 (28-ounce) can ...") and otherwise pollute the fuzzy comparison.
     "ounce", "ounces", "pound", "pounds", "gram", "grams", "kilogram", "kilograms",
@@ -95,6 +89,11 @@ _NOISE_WORDS = {
     "milliliters", "gallon", "gallons", "inch", "inches", "oz", "lb", "lbs", "tsp",
     "tbsp", "ml", "kg",
 }
+
+# A recipe's "juice of 1 lemon" is a lemon you squeeze. Any other juice is a carton,
+# and dropping the word would turn apple juice into apples.
+_SQUEEZED_FRUIT = frozenset({"lemon", "lemons", "lime", "limes", "orange", "oranges"})
+_JUICE = frozenset({"juice", "juices"})
 
 # "long-grain" is a rice variety the catalog already names ("long grain rice",
 # "white rice"). Both words are in the catalog vocabulary, so the ordinary
@@ -267,6 +266,20 @@ def _covers(query: str, phrase: str) -> bool:
     return all(_token_covered(token, have, phrase) for token in wanted)
 
 
+def _is_more_specific(phrase: str, query: str) -> bool:
+    """True when the candidate names something the query never said.
+
+    "cream" is covered by "sour cream" and "cheese" by "feta cheese", but which one
+    the cook meant is a question, not a match.
+    """
+    said: set[str] = set()
+    for token in query.split():
+        said |= _token_forms(token)
+    # "ground" and "whole" are preparation in a recipe line but identity in a catalog
+    # name, so every word of the candidate counts here.
+    return not all(_token_covered(token, said, query) for token in phrase.split())
+
+
 def head_segment(text: str) -> str:
     """The part of a recipe line before the first comma -- the product itself.
 
@@ -313,22 +326,20 @@ def strip_noise(text: str, protected: frozenset[str] = frozenset()) -> str:
     "diced", "canned" and "ground" are noise in one ingredient's name and the
     entire identity of another's, so the catalog -- not a fixed list -- decides.
     """
+    words = normalize(text).split()
+    if not _SQUEEZED_FRUIT.isdisjoint(words):
+        words = [word for word in words if word not in _JUICE]
     tokens = [
         t
-        for t in normalize(text).split()
+        for t in words
         if (t in protected or t not in _NOISE_WORDS) and not _is_number(t)
     ]
     return " ".join(tokens)
 
 
 def _alias_is_user(alias: IngredientAlias) -> bool:
-    """True when a person confirmed the alias, not when the catalog shipped it.
-
-    Recipe import writes aliases for lines it already matched. Those must not
-    outrank a catalog name: otherwise a seed row for "smoked paprika" keeps
-    resolving to paprika after smoked paprika becomes its own ingredient.
-    """
-    return alias.source in (AliasSource.MANUAL, AliasSource.RECEIPT) or alias.times_confirmed > 0
+    """True when a person taught the alias, not when the catalog shipped it."""
+    return alias.source in (AliasSource.MANUAL, AliasSource.RECEIPT)
 
 
 class IngredientMatcher:
@@ -359,7 +370,11 @@ class IngredientMatcher:
             self._names[ing.id] = ing.name
             vocabulary.update(key.split())
 
-        for alias in self.session.scalars(select(IngredientAlias)):
+        # A RECIPE alias is this matcher's own guess from an earlier import. Trusting it
+        # would turn a wrong guess into a certainty the second time a line is seen.
+        for alias in self.session.scalars(
+            select(IngredientAlias).where(IngredientAlias.source != AliasSource.RECIPE)
+        ):
             existing = self._by_alias.get(alias.normalized_text)
             # A user-confirmed alias outranks a guessed one on collision.
             weight = alias.confidence + alias.times_confirmed * 0.05
@@ -467,49 +482,29 @@ class IngredientMatcher:
             """How many of the phrase's own words the query actually accounts for."""
             return len(set(phrase.split()) & query_tokens)
 
-        def extra_tokens(phrase: str) -> int:
-            # token_set_ratio scores a subset as 100, so "red pepper" ties
-            # "red pepper flakes". Prefer the phrase that doesn't invent words.
-            return len(set(phrase.split()) - query_tokens)
-
         ranked = sorted(
             (
-                item for item in scored
-                if _covers(cleaned, item[0])
+                item
+                for item in scored
+                if _covers(cleaned, item[0]) and not _is_more_specific(item[0], cleaned)
             ),
-            key=lambda item: (
-                round(item[1], 2),
-                specificity(item[0]),
-                -extra_tokens(item[0]),
-                -len(item[0]),
-            ),
+            key=lambda item: (round(item[1], 2), specificity(item[0]), -len(item[0])),
             reverse=True,
         )
+        if not ranked:
+            return MatchResult(None, None, 0.0, MatchMethod.NONE)
 
-        best: list[tuple[int, str, float]] = []
-        seen: set[int] = set()
-        for phrase, score, _ in ranked:
-            ing_id = haystack[phrase]
-            if ing_id in seen:
-                continue
-            seen.add(ing_id)
-            best.append((ing_id, self._names.get(ing_id, phrase), score / 100.0))
-            if len(best) >= 5:
-                break
-
-        if not best or best[0][2] < MIN_SUGGEST:
-            return MatchResult(None, None, 0.0, MatchMethod.NONE, tuple(best))
-
-        top_id, top_name, top_score = best[0]
-
-        # A short query fuzzy-matching a long phrase is usually coincidence
-        # ("oil" scoring high against "sesame oil"). Damp confidence when the
-        # match relies on very little text.
+        phrase, score, _ = ranked[0]
+        confidence = score / 100.0
+        if confidence < MIN_SUGGEST:
+            return MatchResult(None, None, 0.0, MatchMethod.NONE)
+        # A short query fuzzy-matching a phrase is usually coincidence. Damp confidence
+        # when the match relies on very little text.
         if len(cleaned) < 5:
-            top_score *= 0.85
-
+            confidence *= 0.85
+        top_id = haystack[phrase]
         return MatchResult(
-            top_id, top_name, round(top_score, 4), MatchMethod.FUZZY, tuple(best[1:])
+            top_id, self._names.get(top_id, phrase), round(confidence, 4), MatchMethod.FUZZY
         )
 
     def match(self, text: str) -> MatchResult:

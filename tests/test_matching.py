@@ -20,7 +20,7 @@ from souschef.core.matching import (
     normalize,
     strip_noise,
 )
-from souschef.models import CanonicalIngredient
+from souschef.models import IngredientAlias
 from souschef.models.ingredient import AliasSource
 
 # (text, expected canonical name)
@@ -143,6 +143,37 @@ def test_a_shared_word_is_not_another_food(matcher: IngredientMatcher, text: str
     assert not matcher.match(text).is_match
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1 cup cream",
+        "1 cup grated cheese",
+        "1 lb chicken",
+        "1 lb beef",
+        "1 can beans",
+        "1 cup coconut",
+        "2 tbsp vinegar",
+        "1 cup apple juice",
+        "1/2 cup cherry juice",
+    ],
+)
+def test_a_general_name_is_a_question_not_one_of_its_kinds(
+    matcher: IngredientMatcher, text: str
+) -> None:
+    """Cream is not sour cream. Guessing would debit the wrong food when it is cooked."""
+    assert not matcher.match(text).is_match
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("juice of 1 lemon", "lemon"), ("2 tbsp lime juice", "lime"), ("3 egg whites", "eggs")],
+)
+def test_a_squeezed_fruit_or_part_of_an_egg_is_the_whole_one(
+    matcher: IngredientMatcher, text: str, expected: str
+) -> None:
+    assert matcher.match(text).name == expected
+
+
 def test_white_onion_is_not_silently_yellow(matcher: IngredientMatcher) -> None:
     """The onion line names both. A line that only says white onion does not."""
     assert not matcher.match("1 medium white onion").is_match
@@ -200,16 +231,31 @@ def test_reseeding_prunes_a_dropped_seed_alias_and_keeps_a_taught_one(
     assert IngredientMatcher(seeded_session).match_exact("smoked paprika").name == "paprika"
 
 
-def test_a_recipe_learned_alias_does_not_outrank_the_catalog_name(
+def test_an_imports_own_guess_is_never_taken_as_vocabulary(
     matcher: IngredientMatcher, seeded_session: Session
 ) -> None:
-    paprika_id = seeded_session.scalar(
-        select(CanonicalIngredient.id).where(CanonicalIngredient.name == "paprika")
-    )
+    """A database can hold guesses an import stored, some seen often enough to look confirmed."""
+    paprika_id = matcher.match_exact("paprika").ingredient_id
     assert paprika_id is not None
-    matcher.learn("smoked paprika", paprika_id, source=AliasSource.RECIPE)
+    for text in ("smoked paprika", "mystery dust"):
+        for _ in range(3):
+            matcher.learn(text, paprika_id, source=AliasSource.RECIPE)
     seeded_session.flush()
-    assert matcher.match_exact("smoked paprika").name == "smoked paprika"
+
+    fresh = IngredientMatcher(seeded_session)
+    assert fresh.match_exact("smoked paprika").name == "smoked paprika"
+    assert not fresh.match("mystery dust").is_match
+
+
+def test_importing_teaches_the_matcher_nothing(seeded_session: Session, owner: int) -> None:
+    from souschef.core.recipes import create_manual_recipe
+
+    before = len(seeded_session.scalars(select(IngredientAlias)).all())
+    create_manual_recipe(
+        seeded_session, owner, title="Eggs", servings=1, total_minutes=None, source_url=None,
+        ingredient_lines=["2 large eggs, beaten"], instructions=None,
+    )
+    assert len(seeded_session.scalars(select(IngredientAlias)).all()) == before
 
 
 def test_learning_is_idempotent(matcher: IngredientMatcher, seeded_session: Session) -> None:

@@ -30,7 +30,6 @@ from souschef.ingest.recipes.jsonld import RawRecipe, unescape_text
 from souschef.ingest.recipes.parsing import parse_all, parse_and_match
 from souschef.logconfig import get_logger
 from souschef.models import CanonicalIngredient, Recipe, RecipeIngredient, RecipeSource
-from souschef.models.ingredient import AliasSource
 
 log = get_logger("souschef.recipes")
 
@@ -227,8 +226,6 @@ def _matched_lines(
     session: Session,
     texts: list[str],
     title: str,
-    *,
-    learn_aliases: bool,
 ) -> list[RecipeIngredient]:
     """Parse and match lines the way an import does. The caller inserts them."""
     from souschef.planning.suggest import is_ignorable
@@ -261,15 +258,6 @@ def _matched_lines(
                 quantity_is_vague=parsed.quantity_is_vague,
             )
         )
-        # Feed strong matches back into the alias table so the vocabulary grows
-        # with use. Weak matches are left alone -- learning a guess would make
-        # the matcher confidently wrong later.
-        if learn_aliases and match and match.is_auto and parsed.name:
-            matcher.learn(
-                parsed.name,
-                match.ingredient_id,  # type: ignore[arg-type]
-                source=AliasSource.RECIPE,
-            )
     return lines
 
 
@@ -291,7 +279,6 @@ def save_imported_recipe(
     *,
     source: RecipeSource,
     external_id: str | None = None,
-    learn_aliases: bool = True,
 ) -> Recipe:
     """Persist an imported recipe into one user's library.
 
@@ -328,7 +315,7 @@ def save_imported_recipe(
     session.flush()
 
     texts = [unescape_text(item) or item for item in raw.ingredients]
-    for line in _matched_lines(session, texts, recipe.title, learn_aliases=learn_aliases):
+    for line in _matched_lines(session, texts, recipe.title):
         line.recipe_id = recipe.id
         session.add(line)
     _reload_ingredients(session, recipe)
@@ -358,7 +345,7 @@ def create_manual_recipe(
     )
     session.add(recipe)
     session.flush()
-    for line in _matched_lines(session, ingredient_lines, title, learn_aliases=True):
+    for line in _matched_lines(session, ingredient_lines, title):
         line.recipe_id = recipe.id
         session.add(line)
     _reload_ingredients(session, recipe)
@@ -407,7 +394,7 @@ def edit_recipe(
 
     if fresh:
         created = _matched_lines(
-            session, [text for _, text in fresh], recipe.title, learn_aliases=True
+            session, [text for _, text in fresh], recipe.title
         )
         for (position, _), line in zip(fresh, created, strict=True):
             line.position = position

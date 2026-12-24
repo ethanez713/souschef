@@ -518,3 +518,48 @@ def test_after_dinner_home_says_what_was_cooked_and_offers_nothing(
     assert "Cooked today" in page
     assert "Nothing planned tonight" not in page
     assert _cook_anchors(page) == []
+
+
+def _spinach_that_wants_using(session: Session, user: User) -> CanonicalIngredient:
+    spinach = ing(session, "spinach")
+    bought = datetime.now(UTC) - timedelta(days=spinach.shelf_life_days - 1)
+    record_event(
+        session, user.id, spinach, reason=EventReason.PURCHASE, delta=500, occurred_at=bought
+    )
+    get_or_create_item(session, user.id, spinach).last_confirmed_at = bought
+    session.commit()
+    return spinach
+
+
+def test_food_to_use_soon_shows_on_home_only_with_a_recipe_for_it(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    _spinach_that_wants_using(seeded_session, web_user)
+    assert "Use soon" not in signed_in.get("/").text
+
+    dinner = _recipe(seeded_session, web_user, "Named Pasta", ["1 pound spaghetti"])
+    record_event(
+        seeded_session, web_user.id, ing(seeded_session, "spaghetti"),
+        reason=EventReason.PURCHASE, delta=2000,
+    )
+    _plan(seeded_session, web_user, dinner, date.today())
+    soup = _recipe(seeded_session, web_user, "Green Soup", ["200 g spinach"])
+    seeded_session.commit()
+    page = signed_in.get("/").text
+    assert "Use soon: spinach" in page
+    assert "Green Soup · Ready to cook" in page
+
+    _plan(seeded_session, web_user, soup, date.today() + timedelta(days=2))
+    seeded_session.commit()
+    assert "Use soon" not in signed_in.get("/").text
+
+
+def test_the_dinner_offered_tonight_says_what_it_uses_up(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    _spinach_that_wants_using(seeded_session, web_user)
+    _recipe(seeded_session, web_user, "Green Soup", ["200 g spinach"])
+    seeded_session.commit()
+    page = signed_in.get("/").text
+    assert "Ready to cook · uses up spinach" in page
+    assert "Use soon" not in page

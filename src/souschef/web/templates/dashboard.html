@@ -14,6 +14,8 @@
 
   {{ did_you_cook(past_meals, today, '/') }}
 
+  {% set use_soon = use_up.uses_expiring[:2]|map(attribute='name')|join(' and ') if use_up else '' %}
+  {% set offer_uses_up = offer and use_up and offer.recipe.id == use_up.recipe.id %}
   <section class="card tonight" aria-labelledby="tonight-label">
     <h2 class="tonight-label" id="tonight-label">Tonight</h2>
     {% if tonight %}
@@ -38,7 +40,7 @@
       {% if offer %}
         {% set title %}<a href="/recipes/{{ offer.recipe.id }}">{{ offer.recipe.title }}</a>{% endset %}
         {% set trail %}<a class="btn primary" href="/recipes/{{ offer.recipe.id }}/cook">Cook this</a>{% endset %}
-        {{ row(title, sub=offer_readiness.text, trail=trail, cls=offer_readiness.tone) }}
+        {{ row(title, sub=offer_readiness.text ~ (' · uses up ' ~ use_soon if offer_uses_up else ''), trail=trail, cls=offer_readiness.tone) }}
       {% endif %}
       <div class="tonight-actions">
         <a class="btn{% if not offer %} primary{% endif %}" href="/plan?day={{ today.isoformat() }}">Plan something</a>
@@ -52,6 +54,12 @@
     {{ row(step.label, lead=lead, trail=trail, href=step.href, cls='home-step') }}
   {% else %}
     {{ row(step.label, lead=lead, cls='home-step') }}
+  {% endif %}
+
+  {% if use_up and not offer_uses_up %}
+    {% set lead %}{{ icon('refrigerator', 18) }}{% endset %}
+    {% set trail %}{{ icon('chevron-right', 18) }}{% endset %}
+    {{ row('Use soon: ' ~ use_soon, sub=use_up.recipe.title ~ ' · ' ~ use_up_readiness.text, lead=lead, trail=trail, href='/recipes/' ~ use_up.recipe.id, cls='home-step') }}
   {% endif %}
 
   {% if tomorrow_title %}

@@ -23,7 +23,7 @@ list-maker.
 from __future__ import annotations
 
 from collections.abc import Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from enum import StrEnum
 
@@ -153,6 +153,7 @@ def score_recipe(
     servings: int | None = None,
     known_ids: set[int] | None = None,
     doubtful: Set[int] = frozenset(),
+    use_soon: Set[int] = frozenset(),
 ) -> Suggestion:
     """Score one recipe against the current pantry.
 
@@ -203,7 +204,7 @@ def score_recipe(
         low = view.low if view is not None else 0.0
         high = view.high if view is not None else 0.0
 
-        if view is not None and _expiring_soon(view, today):
+        if view is not None and (view.ingredient.id in use_soon or _expiring_soon(view, today)):
             uses_expiring.append(req.ingredient)
 
         if req.quantity <= 0:
@@ -296,7 +297,9 @@ def suggest(
 ) -> list[Suggestion]:
     """Rank one user's library against their pantry."""
     views = pantry_view(session, user_id)
-    gone = probably_gone_ids(session, user_id, views, today or local_today())
+    freshness = freshness_by_ingredient(session, user_id, views, today or local_today())
+    gone = {food for food, status in freshness.items() if status == Freshness.PROBABLY_GONE}
+    soon = {food for food, status in freshness.items() if status == Freshness.USE_SOON}
     pantry = {v.ingredient.id: v for v in views}
     known = known_ingredient_ids(session, user_id)
 
@@ -310,12 +313,23 @@ def suggest(
 
     suggestions = [
         score_recipe(
-            session, recipe, pantry, today=today, known_ids=known, doubtful=gone
+            session, recipe, pantry, today=today, known_ids=known, doubtful=gone, use_soon=soon
         )
         for recipe in session.scalars(query)
     ]
     suggestions.sort(key=lambda s: s.score, reverse=True)
     return suggestions[:limit]
+
+
+def rescue(suggestions: list[Suggestion], planned: Set[int]) -> Suggestion | None:
+    """A recipe for food that wants using and that no planned meal uses, one item short at most."""
+    fits = [
+        replace(suggestion, uses_expiring=spare)
+        for suggestion in suggestions
+        if suggestion.missing_count <= 1
+        and (spare := [food for food in suggestion.uses_expiring if food.id not in planned])
+    ]
+    return min(fits, key=lambda suggestion: suggestion.missing_count, default=None)
 
 
 def by_surface(suggestions: list[Suggestion]) -> dict[Surface, list[Suggestion]]:

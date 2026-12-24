@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session, selectinload
 from souschef.core.cooking import cooked_on
 from souschef.core.inventory import pantry_view
 from souschef.db import get_db
-from souschef.models import MealPlanEntry, MealSlot, Recipe, User
-from souschef.planning.next_step import NextStepState, next_step, readiness_line
+from souschef.models import MealPlanEntry, MealSlot, Recipe, RecipeIngredient, User
+from souschef.planning.next_step import NextStepState, Readiness, next_step, readiness_line
 from souschef.planning.suggest import (
     Suggestion,
     Surface,
     probably_gone_ids,
+    rescue,
     score_recipe,
     suggest,
 )
@@ -52,6 +53,31 @@ def _score_planned(
     gone = probably_gone_ids(db, user_id, views, today)
     pantry = {view.ingredient.id: view for view in views}
     return score_recipe(db, recipe, pantry, today=today, servings=servings, doubtful=gone)
+
+
+def _readiness(scored: Suggestion) -> Readiness:
+    return readiness_line(
+        [gap.ingredient.name for gap in scored.missing],
+        scored.unidentified,
+        [item.name for item in scored.to_check],
+    )
+
+
+def _planned_foods(db: Session, user_id: int, start: date, end: date) -> set[int]:
+    return {
+        food
+        for food in db.scalars(
+            select(RecipeIngredient.ingredient_id)
+            .join(MealPlanEntry, MealPlanEntry.recipe_id == RecipeIngredient.recipe_id)
+            .where(
+                MealPlanEntry.user_id == user_id,
+                MealPlanEntry.plan_date.between(start, end),
+                MealPlanEntry.cooked_at.is_(None),
+                MealPlanEntry.skipped_at.is_(None),
+            )
+        )
+        if food is not None
+    }
 
 
 def render_home(
@@ -136,20 +162,12 @@ def render_home(
     offer_readiness = None
     if tonight is not None and tonight.recipe is not None:
         scored = _score_planned(db, user.id, tonight.recipe, tonight.servings, today)
-        tonight_readiness = readiness_line(
-            [gap.ingredient.name for gap in scored.missing],
-            scored.unidentified,
-            [item.name for item in scored.to_check],
-        )
-    elif tonight is None and eaten is None:
-        ranked = suggest(db, user.id, limit=1, today=today)
-        if ranked and ranked[0].surface in (Surface.COOK_NOW, Surface.NEARLY_THERE):
-            offer = ranked[0]
-            offer_readiness = readiness_line(
-                [gap.ingredient.name for gap in offer.missing],
-                offer.unidentified,
-                [item.name for item in offer.to_check],
-            )
+        tonight_readiness = _readiness(scored)
+    ranked = suggest(db, user.id, limit=recipe_count, today=today)
+    use_up = rescue(ranked, _planned_foods(db, user.id, today, horizon_end))
+    if tonight is None and eaten is None and ranked and ranked[0].surface != Surface.REACH:
+        offer = ranked[0]
+        offer_readiness = _readiness(offer)
 
     return render(
         request,
@@ -161,6 +179,8 @@ def render_home(
         eaten=eaten,
         offer=offer,
         offer_readiness=offer_readiness,
+        use_up=use_up,
+        use_up_readiness=_readiness(use_up) if use_up is not None else None,
         step=step,
         tomorrow_title=_meal_title(tomorrow_entry) if tomorrow_entry is not None else "",
         change=change_toast(db, user, changed),

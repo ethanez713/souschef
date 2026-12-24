@@ -11,9 +11,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tests.helpers import (
     ing,
+    input_value,
+    ledger,
+    pantry_level,
     pasta_recipe,
 )
 
+from souschef.core.cooking import same_amount_of
 from souschef.core.inventory import get_or_create_item, pantry_view, physical_of, record_event
 from souschef.core.recipes import save_imported_recipe
 from souschef.core.units import entry_unit, to_base
@@ -76,7 +80,7 @@ def test_cook_screen_is_one_done_tap(
     assert "About to cook" not in page
     assert "Subtract from pantry" not in page
     assert "I cooked this" not in page
-    assert "Adjust amounts" in page
+    assert "Adjust or swap" in page
     assert f'name="qty_{pasta.id}"' in page
     assert f'name="unit_{pasta.id}"' in page
     assert f'name="entry_id" value="{entry.id}"' in page
@@ -517,3 +521,88 @@ def test_every_line_is_scaled_or_says_it_is_not(
     carrots, salt = page.split("8 ounces carrots", 1)[1].split("salt to taste", 1)
     assert "× ½" in carrots
     assert "data-times" not in salt.split("</div>", 1)[0]
+
+
+def _counted(session: Session, user: User, name: str, level: float):
+    food = ing(session, name)
+    record_event(session, user.id, food, reason=EventReason.MANUAL, level=level)
+    return food
+
+
+def test_a_swap_takes_the_food_that_was_used_and_leaves_the_other(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    brown = _counted(seeded_session, web_user, "brown rice", 900)
+    white = _counted(seeded_session, web_user, "white rice", 900)
+    recipe = _recipe_of(seeded_session, web_user, ["200 g brown rice"])
+
+    swapped = signed_in.get(
+        f"/recipes/{recipe.id}/cook/swap/{brown.id}", params={"food": "white rice", "servings": 8}
+    ).text
+    assert "white rice instead of brown rice" in swapped
+    assert input_value(swapped, f"swap_{brown.id}") == "white rice"
+    assert float(input_value(swapped, f"proposed_{brown.id}")) == 400
+
+    fields = {name: input_value(swapped, f"{name}_{brown.id}") for name in ("swap", "proposed")}
+    signed_in.post(
+        f"/recipes/{recipe.id}/cooked",
+        data={"servings": 8, **{f"{name}_{brown.id}": value for name, value in fields.items()}},
+    )
+    seeded_session.expire_all()
+    assert pantry_level(seeded_session, web_user.id, brown.id) == 900
+    assert pantry_level(seeded_session, web_user.id, white.id) == 500
+    assert ledger(seeded_session, web_user, white)[-1].note == "used instead of brown rice"
+
+    back = signed_in.get(f"/recipes/{recipe.id}/cook/swap/{brown.id}").text
+    assert "instead of brown rice (" not in back
+    assert f'name="swap_{brown.id}"' not in back
+
+
+def test_a_swap_for_a_food_nobody_counts_takes_nothing_off(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    brown = _counted(seeded_session, web_user, "brown rice", 900)
+    recipe = _recipe_of(seeded_session, web_user, ["200 g brown rice"])
+    for food in ("white rice", "moon rice"):
+        swapped = signed_in.get(
+            f"/recipes/{recipe.id}/cook/swap/{brown.id}", params={"food": food}
+        ).text
+        assert "Not tracked, so nothing comes off" in swapped
+        signed_in.post(f"/recipes/{recipe.id}/cooked", data={f"swap_{brown.id}": food})
+    seeded_session.expire_all()
+    assert pantry_level(seeded_session, web_user.id, brown.id) == 900
+
+
+def test_a_food_standing_in_for_two_others_is_taken_off_once_for_each(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    brown = _counted(seeded_session, web_user, "brown rice", 900)
+    white = _counted(seeded_session, web_user, "white rice", 900)
+    arborio = _counted(seeded_session, web_user, "arborio rice", 900)
+    recipe = _recipe_of(seeded_session, web_user, ["200 g brown rice", "100 g arborio rice"])
+    signed_in.post(
+        f"/recipes/{recipe.id}/cooked",
+        data={
+            f"swap_{brown.id}": "white rice", f"proposed_{brown.id}": "200",
+            f"swap_{arborio.id}": "white rice", f"proposed_{arborio.id}": "100",
+        },
+    )
+    seeded_session.expire_all()
+    assert pantry_level(seeded_session, web_user.id, white.id) == 600
+
+
+@pytest.mark.parametrize(
+    ("asked", "used", "amount", "expected"),
+    [
+        ("kidney beans", "cannellini beans", 2, 2),
+        ("ground beef", "chicken thigh", 454, 454),
+        ("whole milk", "heavy cream", 240, 240),
+        ("lemon", "lime", 1, 84 / 67),
+        ("yellow onion", "white rice", 0, 0),
+    ],
+)
+def test_the_same_amount_of_another_food(
+    seeded_session: Session, asked: str, used: str, amount: float, expected: float
+) -> None:
+    got = same_amount_of(ing(seeded_session, used), ing(seeded_session, asked), amount)
+    assert got == pytest.approx(expected)

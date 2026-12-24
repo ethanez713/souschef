@@ -1,0 +1,52 @@
+{# One food on the Cook page: the amount beside its line, and its box under Adjust or swap. #}
+{% from "macros.html" import picker_sheet with context %}
+
+{% macro slot_amount(slot, servings) -%}
+<span id="cook-amount-{{ slot.id }}">
+  {%- if slot.swapped %}{{ slot.name }} {% endif -%}
+  {%- if slot.counted and slot.quantity -%}
+    {%- set food = slot.food -%}
+    {%- set exact = slot.quantity|entry_exact(food) -%}
+    {%- set many = food|unit_label(slot.quantity) -%}
+    {%- set one = food.count_noun if (food|form_unit(slot.quantity)) == 'count' and food.count_noun else many -%}
+    <span class="num" data-line="{{ slot.id }}" data-amount="{{ exact }}" data-per="{{ exact / servings }}"
+          data-one="{{ one }}" data-many="{{ 'cups' if many == 'cup' else many }}">{{ slot.quantity|quantity(food) }}</span>
+  {%- elif slot.counted -%}
+    <span class="badge warn">how much?</span>
+  {%- else -%}
+    <span class="meta">not tracked</span>
+  {%- endif -%}
+</span>
+{%- endmacro %}
+
+{% macro slot_field(slot, servings) %}
+{% set name = slot.name ~ (' instead of ' ~ slot.asked.name if slot.swapped else '') %}
+<div class="cook-slot" id="cook-slot-{{ slot.id }}">
+  {% if slot.swapped %}<input type="hidden" name="swap_{{ slot.id }}" value="{{ slot.name }}">{% endif %}
+  <div class="controls">
+    <div class="field">
+    {% if slot.counted %}
+      {% set basis = slot.quantity or none %}
+      {% if slot.quantity %}<input type="hidden" data-proposed="{{ slot.id }}" data-per="{{ slot.quantity / servings }}" name="proposed_{{ slot.id }}" value="{{ slot.quantity }}">{% endif %}
+      <input type="hidden" name="unit_{{ slot.id }}" value="{{ slot.food|form_unit(basis) }}">
+      <label for="qty{{ slot.id }}">{{ name }} ({{ slot.food|unit_label(basis) }})</label>
+      <input id="qty{{ slot.id }}" name="qty_{{ slot.id }}" type="number" step="any" inputmode="decimal"
+             {% if slot.quantity %}data-qty="{{ slot.id }}" value="{{ slot.quantity|entry_amount(slot.food) }}"{% else %}min="0" placeholder="How much?"{% endif %}>
+    {% else %}
+      <span class="field-label">{{ name }}</span>
+      <span class="cook-slot-note">Not tracked, so nothing comes off</span>
+    {% endif %}
+    </div>
+    {% if slot.swapped %}
+      <button type="button" data-swap-back="{{ slot.id }}">Undo swap</button>
+    {% else %}
+      <div data-picker-sheet="swap-{{ slot.id }}" data-picker-submit="name" data-swap="{{ slot.id }}">
+        <input type="hidden">
+        <button type="button" data-sheet="swap-{{ slot.id }}" data-picker-open aria-haspopup="dialog"
+                aria-controls="swap-{{ slot.id }}" aria-label="Swap {{ slot.asked.name }}">Swap</button>
+      </div>
+    {% endif %}
+  </div>
+  {% if not slot.swapped %}{{ picker_sheet('swap-' ~ slot.id, 'Swap ' ~ slot.asked.name ~ ' for', 'ingredient') }}{% endif %}
+</div>
+{% endmacro %}

@@ -12,6 +12,7 @@ GET /recipes/new
 GET /recipes/paste
 GET /recipes/{recipe_id}
 GET /recipes/{recipe_id}/cook
+GET /recipes/{recipe_id}/cook/swap/{ingredient_id}
 GET /recipes/{recipe_id}/edit
 GET /settings
 GET /settings/{rest:path}

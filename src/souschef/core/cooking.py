@@ -9,8 +9,27 @@ from sqlalchemy.orm import Session
 
 from souschef.config import local_date
 from souschef.core.belief import aware
-from souschef.core.inventory import consume_for_recipe, live_events, void_events
-from souschef.models import Cook, InventoryEvent, MealPlanEntry, Recipe
+from souschef.core.inventory import consume_for_recipe, live_events, physical_of, void_events
+from souschef.core.units import UnitConversionError, convert, to_grams
+from souschef.models import CanonicalIngredient, Cook, InventoryEvent, MealPlanEntry, Recipe
+
+
+def same_amount_of(
+    food: CanonicalIngredient, asked: CanonicalIngredient, amount: float
+) -> float:
+    """``amount`` of one food as another, in base units, or 0 when it can't be worked out.
+
+    A can of beans stands in for a can and a cup for a cup. An onion for shallots goes
+    by weight.
+    """
+    same_measure = food.base_unit == asked.base_unit
+    if same_measure and (food.base_unit != "count" or food.count_noun == asked.count_noun):
+        return amount
+    try:
+        grams = to_grams(amount, asked.base_unit, physical_of(asked))
+        return convert(grams, "g", food.base_unit, physical_of(food))
+    except UnitConversionError:
+        return 0.0
 
 
 def record_cook(

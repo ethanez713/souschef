@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import row, sheet, sticky_bar %}
+{% from "cook_slot.html" import slot_amount, slot_field with context %}
 {% set active = 'recipes' %}
 {% block title %}Cook {{ recipe.title }} · SousChef{% endblock %}
 {% block content %}
@@ -41,34 +42,24 @@
         {%- if line.has_fixed_figures %} <span class="badge warn" data-times{% if scale == 1 %} hidden{% endif %}>× {{ scale|kitchen_number }}</span>{% endif -%}
       {%- endset %}
       {% set amount -%}
-        {%- if line.debit -%}
-          {%- set d = line.debit -%}
-          {%- set exact = d.quantity|entry_exact(d.ingredient) -%}
-          {%- set many = d.ingredient|unit_label(d.quantity) -%}
-          {%- set one = d.ingredient.count_noun if (d.ingredient|form_unit(d.quantity)) == 'count' and d.ingredient.count_noun else many -%}
-          <span class="num" data-line="{{ d.ingredient.id }}" data-amount="{{ exact }}" data-per="{{ exact / servings }}"
-                data-one="{{ one }}" data-many="{{ 'cups' if many == 'cup' else many }}">{{ d.quantity|quantity(d.ingredient) }}</span>
-        {%- elif line.unmeasured -%}
-          <span class="badge warn">how much?</span>
-        {%- elif line.untracked -%}
-          <span class="meta">not tracked</span>
-        {%- endif -%}
+        {%- if line.slot %}{{ slot_amount(line.slot, servings) }}{% elif line.untracked %}<span class="meta">not tracked</span>{% endif -%}
       {%- endset %}
       {{ row(title, value=amount, cls='cook-line') }}
     {% endfor %}
-    {% if debits %}
+    {% set unmeasured = slots|selectattr('counted')|rejectattr('quantity')|map(attribute='name')|list %}
+    {% if slots|selectattr('counted')|selectattr('quantity')|list %}
       <p class="meta">Amounts on the right come off your pantry.</p>
     {% elif not unmeasured %}
       <p class="empty-line">Nothing here is counted in your pantry, so cooking doesn’t change it.</p>
     {% endif %}
     {% if unmeasured %}
-      <p class="meta">SousChef can’t work out how much {{ unmeasured|map(attribute='name')|join(', ') }} this uses. Enter it under Adjust amounts, or it stays in your pantry.</p>
+      <p class="meta">SousChef can’t work out how much {{ unmeasured|join(', ') }} this uses. Enter it under Adjust or swap, or it stays in your pantry.</p>
     {% endif %}
 
     <div class="actions">
-      <button type="button" class="btn" data-sheet="adjust-amounts">Adjust amounts</button>
+      <button type="button" class="btn" data-sheet="adjust-amounts">Adjust or swap</button>
     </div>
-    {% call sheet('adjust-amounts', 'Adjust amounts') %}
+    {% call sheet('adjust-amounts', 'Adjust or swap') %}
       <div class="field">
         <span class="field-label" id="cooked-on-label">Cooked on</span>
         <div class="daychips" role="radiogroup" aria-labelledby="cooked-on-label">
@@ -80,23 +71,7 @@
           {% endfor %}
         </div>
       </div>
-      {% for d in debits %}
-        {% set shown = d.quantity|entry_amount(d.ingredient) %}
-        <input type="hidden" data-proposed="{{ d.ingredient.id }}" data-per="{{ d.quantity / servings }}" name="proposed_{{ d.ingredient.id }}" value="{{ d.quantity }}">
-        <input type="hidden" name="unit_{{ d.ingredient.id }}" value="{{ d.ingredient|form_unit(d.quantity) }}">
-        <div class="field">
-          <label for="qty{{ d.ingredient.id }}">{{ d.ingredient.name }} ({{ d.ingredient|unit_label(d.quantity) }})</label>
-          <input id="qty{{ d.ingredient.id }}" name="qty_{{ d.ingredient.id }}" data-qty="{{ d.ingredient.id }}"
-                 type="number" step="any" inputmode="decimal" value="{{ shown }}">
-        </div>
-      {% endfor %}
-      {% for food in unmeasured %}
-        <input type="hidden" name="unit_{{ food.id }}" value="{{ food|form_unit }}">
-        <div class="field">
-          <label for="qty{{ food.id }}">{{ food.name }} ({{ food|unit_label }})</label>
-          <input id="qty{{ food.id }}" name="qty_{{ food.id }}" type="number" step="any" min="0" inputmode="decimal" placeholder="How much?">
-        </div>
-      {% endfor %}
+      {% for slot in slots %}{{ slot_field(slot, servings) }}{% endfor %}
     {% endcall %}
 
     {% if recipe.instructions %}

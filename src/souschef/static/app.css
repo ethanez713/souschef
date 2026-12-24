@@ -265,6 +265,7 @@ details.plan .daychips { margin-top: var(--sp-2); }
 .notice.bad > svg { color: var(--text-danger); }
 .notice.good { background: var(--success-soft); }
 .notice.good > svg { color: var(--jade-600); }
+.notice + button.block { margin: var(--sp-3) 0; }
 .notice p + p { margin-top: var(--sp-1); }
 
 /* ---------- pantry ---------- */
@@ -368,7 +369,8 @@ dialog.sheet.sheet-stay[open] {
 .one-of-three button { padding-left: var(--sp-1); padding-right: var(--sp-1); }
 .shelf-choice button { flex: 1; }
 .shelf-choice button[aria-pressed="true"] { background: var(--surface-accent-soft); color: var(--on-accent-soft); border-color: var(--orange-200); }
-.sheet-actions .controls + button { margin-top: var(--sp-2); }
+.sheet-actions .controls + button,
+.sheet-actions button + button.block { margin-top: var(--sp-2); }
 ul.plain { margin: var(--sp-2) 0 0; padding-left: 1.2em; }
 ul.plain li { margin: var(--sp-1) 0; }
 .btns { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
@@ -526,6 +528,8 @@ a:focus-visible {
 .list-row.ingredient-row { align-items: flex-start; }
 .list-row.ingredient-row .list-row-sub { font-size: var(--fs-caption); }
 .list-row.ingredient-row .list-row-trail { align-self: flex-start; margin-top: 1px; }
+.cook-slot { margin-bottom: var(--sp-3); }
+.cook-slot-note { display: flex; align-items: center; min-height: 44px; color: var(--text-muted); }
 .list-row.cook-line { align-items: center; min-height: 48px; }
 .list-row.cook-line .list-row-title { display: block; overflow: visible; -webkit-line-clamp: none; }
 

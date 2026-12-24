@@ -5,14 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
 from souschef.config import local_today
-from souschef.core.cooking import record_cook, undo_cook
+from souschef.core.catalog import find_ingredient
+from souschef.core.cooking import record_cook, same_amount_of, undo_cook
 from souschef.core.inventory import known_ingredient_ids, pantry_view, physical_of
 from souschef.core.recipes import recipe_requirements, split_leading_amount
 from souschef.core.units import (
@@ -75,14 +76,72 @@ def _open_plan_entry(db: Session, user_id: int, recipe_id: int, day: date) -> Me
 
 
 @dataclass(frozen=True)
+class _Slot:
+    """What one of the recipe's foods takes off the pantry: itself, or what was used instead.
+
+    The recipe's own food names the form fields, so two foods swapped for the same one
+    stay apart.
+    """
+
+    asked: CanonicalIngredient
+    food: CanonicalIngredient | None
+    name: str
+    # Base units of ``food``, or 0 when the recipe doesn't say or it can't be converted.
+    quantity: float
+    # Without a count there is no level to subtract from, so cooking leaves it alone.
+    counted: bool
+    have: float
+
+    @property
+    def id(self) -> int:
+        return self.asked.id
+
+    @property
+    def swapped(self) -> bool:
+        return self.food is not self.asked
+
+    @property
+    def short(self) -> bool:
+        return self.counted and self.quantity > self.have + 1e-6
+
+
+def _slots(
+    db: Session, user: User, recipe: Recipe, servings: int, swaps: dict[int, str]
+) -> dict[int, _Slot]:
+    """Every food the recipe names, less the ones always in the kitchen."""
+    foods: dict[int, CanonicalIngredient] = {}
+    amounts: dict[int, float] = {}
+    for req in recipe_requirements(db, recipe, servings=servings).requirements:
+        if req.is_staple:
+            continue
+        foods[req.ingredient.id] = req.ingredient
+        amounts[req.ingredient.id] = amounts.get(req.ingredient.id, 0.0) + max(0.0, req.quantity)
+    levels = {view.ingredient.id: view.quantity for view in pantry_view(db, user.id)}
+    known = known_ingredient_ids(db, user.id)
+
+    slots: dict[int, _Slot] = {}
+    for asked_id, asked in foods.items():
+        name = swaps.get(asked_id, "")
+        food = find_ingredient(db, name) if name else asked
+        slots[asked_id] = _Slot(
+            asked=asked,
+            food=food,
+            name=food.name if food is not None else name,
+            quantity=same_amount_of(food, asked, amounts[asked_id]) if food is not None else 0.0,
+            counted=food is not None and not food.is_staple and food.id in known,
+            have=levels.get(food.id, 0.0) if food is not None else 0.0,
+        )
+    return slots
+
+
+@dataclass(frozen=True)
 class _CookLine:
     """One recipe line in its own words, with the pantry row it draws on beside it."""
 
     text: str
     # The number that rescales with servings, split from the words after it.
     lead: float | None
-    debit: dict | None
-    unmeasured: bool
+    slot: _Slot | None
     untracked: bool
 
     @property
@@ -90,27 +149,23 @@ class _CookLine:
         return self.lead is None and any(character.isnumeric() for character in self.text)
 
 
-def _recipe_lines(
-    recipe: Recipe, debits: dict[int, dict], unmeasured: dict[int, CanonicalIngredient]
-) -> list[_CookLine]:
+def _recipe_lines(recipe: Recipe, slots: dict[int, _Slot]) -> list[_CookLine]:
     lines: list[_CookLine] = []
     shown: set[int] = set()
     for line in recipe.ingredients:
         lead, text = split_leading_amount(line) or (None, line.raw_text)
-        food = line.ingredient_id
+        slot = slots.get(line.ingredient_id or 0) if not line.is_ignored else None
         # Two lines of butter are one amount off the pantry, so it sits on the first.
-        first = food is not None and not line.is_ignored and food not in shown
-        if food is not None and first:
-            shown.add(food)
+        first = slot is not None and slot.id not in shown
+        if slot is not None:
+            shown.add(slot.id)
         lines.append(
             _CookLine(
                 text=text,
                 lead=lead,
-                debit=debits.get(food) if food is not None and first else None,
-                unmeasured=first and food in unmeasured,
+                slot=slot if first else None,
                 untracked=not line.is_ignored
-                and food not in debits
-                and food not in unmeasured
+                and (slot is None or not slot.counted)
                 and not (line.ingredient and line.ingredient.is_staple),
             )
         )
@@ -125,35 +180,14 @@ def _cook_page(
     *,
     plan_entry: MealPlanEntry | None = None,
     servings: int = 0,
+    swaps: dict[int, str] | None = None,
     error: str = "",
     status_code: int = 200,
 ) -> HTMLResponse:
     planned = plan_entry.servings if plan_entry else 0
     servings = servings or planned or default_servings(db, recipe)
     servings = min(max(servings, 1), MAX_SERVINGS)
-    requirements = recipe_requirements(db, recipe, servings=servings)
-    pantry = {v.ingredient.id: v for v in pantry_view(db, user.id)}
-    known = known_ingredient_ids(db, user.id)
-
-    scale = servings / recipe.servings if recipe.servings else 1.0
-    debits: dict[int, dict] = {}
-    unmeasured: dict[int, CanonicalIngredient] = {}
-    for req in requirements.requirements:
-        # Never counted means no level to subtract from, so cooking leaves it alone.
-        if req.is_staple or req.ingredient.id not in known:
-            continue
-        if req.quantity <= 0:
-            unmeasured[req.ingredient.id] = req.ingredient
-            continue
-        have = pantry[req.ingredient.id].quantity if req.ingredient.id in pantry else 0.0
-        row = debits.setdefault(
-            req.ingredient.id, {"ingredient": req.ingredient, "quantity": 0.0, "have": have}
-        )
-        row["quantity"] += req.quantity
-    for row in debits.values():
-        row["over"] = row["quantity"] > row["have"] + 1e-6
-    for measured_id in debits:
-        unmeasured.pop(measured_id, None)
+    slots = _slots(db, user, recipe, servings, swaps or {})
 
     today = local_today()
     cooked_on = today
@@ -164,19 +198,36 @@ def _cook_page(
         "cook_preview.html",
         status_code=status_code,
         recipe=recipe,
-        debits=list(debits.values()),
-        unmeasured=list(unmeasured.values()),
-        lines=_recipe_lines(recipe, debits, unmeasured),
-        scale=scale,
+        slots=list(slots.values()),
+        lines=_recipe_lines(recipe, slots),
+        scale=servings / recipe.servings if recipe.servings else 1.0,
         servings=servings,
         entry=plan_entry,
         cook_dates=_cook_dates(today),
         cooked_on=cooked_on,
         today=today,
         error=error,
-        short_count=sum(1 for row in debits.values() if row["over"]),
+        short_count=sum(1 for slot in slots.values() if slot.short),
         max_servings=MAX_SERVINGS,
     )
+
+
+@router.get("/recipes/{recipe_id}/cook/swap/{ingredient_id}", response_class=HTMLResponse)
+def swap_food(
+    request: Request,
+    recipe_id: int,
+    ingredient_id: int,
+    food: str = "",
+    servings: int = Query(1, ge=1, le=MAX_SERVINGS),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> HTMLResponse:
+    """One food's amount and box, for ``food`` instead. Blank goes back to the recipe's own."""
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
+    slots = _slots(db, user, recipe, servings, {ingredient_id: food.strip()})
+    if ingredient_id not in slots:
+        raise HTTPException(status_code=404, detail="No such ingredient")
+    return render(request, "cook_swap.html", slot=slots[ingredient_id], servings=servings)
 
 
 @router.get("/recipes/{recipe_id}/cook", response_class=HTMLResponse)
@@ -218,48 +269,56 @@ def _fields_by_ingredient(form: FormData, prefix: str) -> dict[int, str]:
     return found
 
 
+def _is_the_box_as_shown(
+    amount: float, unit: str, suggested: float, ingredient: CanonicalIngredient, system: str
+) -> bool:
+    if not suggested or unit != entry_unit(ingredient, system, suggested):
+        return False
+    typed = f"{amount:.6f}".rstrip("0").rstrip(".") or "0"
+    return typed == format_entry_amount(suggested, ingredient, system)
+
+
 def _posted_amounts(db: Session, form: FormData, system: str) -> _PostedAmounts | None:
     """What the cook says they used, or None when the form listed no amounts.
 
     ``proposed_*`` is the recipe's exact amount in base units, and ``qty_*`` is the box, which
     shows it rounded for the kitchen. A box that was not sent, or still holds the rounded
     figure, uses the exact one: debiting the figure on show turned half a tin into a whole
-    one. A cleared box debits nothing.
+    one. A cleared box debits nothing. ``swap_*`` names the food used instead, and the box
+    is then an amount of that food.
     """
     proposed = _fields_by_ingredient(form, "proposed_")
     posted = _fields_by_ingredient(form, "qty_")
-    if not proposed and not posted:
+    swaps = _fields_by_ingredient(form, "swap_")
+    if not proposed and not posted and not swaps:
         return None
     units = _fields_by_ingredient(form, "unit_")
     used: dict[int, float] = {}
     notes: dict[int, str] = {}
-    for ingredient_id in proposed.keys() | posted.keys():
-        ingredient = db.get(CanonicalIngredient, ingredient_id)
-        text = posted.get(ingredient_id)
-        if ingredient is None or text == "":
+    for asked_id in proposed.keys() | posted.keys():
+        asked = db.get(CanonicalIngredient, asked_id)
+        ingredient = find_ingredient(db, swaps[asked_id]) if asked_id in swaps else asked
+        text = posted.get(asked_id)
+        if asked is None or ingredient is None or text == "":
             continue
+        why = [f"used instead of {asked.name}"] if ingredient is not asked else []
         try:
-            suggested = parse_amount(proposed[ingredient_id]) if proposed.get(ingredient_id) else 0
-            if text is None:
-                used[ingredient_id] = suggested
-                continue
-            amount = parse_amount(text)
-            if amount < 0:
-                raise CookFormError("Amount has to be zero or more.")
-            unit = resolve_entry_unit(ingredient, system, units.get(ingredient_id))
-            base = to_base(amount, unit, physical_of(ingredient))
+            suggested = parse_amount(proposed[asked_id]) if proposed.get(asked_id) else 0
+            base = suggested
+            if text is not None:
+                amount = parse_amount(text)
+                if amount < 0:
+                    raise CookFormError("Amount has to be zero or more.")
+                unit = resolve_entry_unit(ingredient, system, units.get(asked_id))
+                if not _is_the_box_as_shown(amount, unit, suggested, ingredient, system):
+                    base = to_base(amount, unit, physical_of(ingredient))
+                    if suggested:
+                        why.append(f"cook adjust: proposed {suggested:g}, used {base:g}")
         except ValueError as exc:
             raise CookFormError(f"{ingredient.name}: {exc}") from exc
-        typed = f"{amount:.6f}".rstrip("0").rstrip(".") or "0"
-        if not suggested:
-            used[ingredient_id] = base
-        elif typed == format_entry_amount(suggested, ingredient, system) and unit == entry_unit(
-            ingredient, system, suggested
-        ):
-            used[ingredient_id] = suggested
-        else:
-            used[ingredient_id] = base
-            notes[ingredient_id] = f"cook adjust: proposed {suggested:g}, used {base:g}"
+        used[ingredient.id] = used.get(ingredient.id, 0.0) + base
+        if why:
+            notes[ingredient.id] = "; ".join([*filter(None, [notes.get(ingredient.id)]), *why])
     return _PostedAmounts(used, notes)
 
 
@@ -317,7 +376,8 @@ def mark_cooked(
     except CookFormError as exc:
         return _cook_page(
             request, db, user, recipe,
-            plan_entry=plan_entry, servings=servings, error=str(exc), status_code=400,
+            plan_entry=plan_entry, servings=servings, swaps=_fields_by_ingredient(form, "swap_"),
+            error=str(exc), status_code=400,
         )
     if amounts is None:
         requirements = recipe_requirements(db, recipe, servings=servings or None)

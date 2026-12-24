@@ -90,9 +90,33 @@ function holdWakeLock() {
   document.addEventListener("visibilitychange", request);
 }
 
+function useInstead(slot, food) {
+  var query = new URLSearchParams({ food: food, servings: String(readState().servings) });
+  fetch(location.pathname + "/swap/" + slot + "?" + query).then(function (response) {
+    if (!response.ok) throw new Error("no answer");
+    return response.text();
+  }).then(function (html) {
+    var fresh = new DOMParser().parseFromString(html, "text/html");
+    ["cook-amount-", "cook-slot-"].forEach(function (part) {
+      var node = document.importNode(fresh.getElementById(part + slot), true);
+      document.getElementById(part + slot).replaceWith(node);
+      window.htmx.process(node);
+    });
+  }).catch(function () {
+    var button = document.querySelector("#cook-slot-" + slot + " .controls button");
+    if (button) button.textContent = "No connection";
+  });
+}
+
 if (document.querySelector("[data-cook]")) {
   holdWakeLock();
+  document.addEventListener("change", function (event) {
+    var picked = event.target.closest("[data-swap]");
+    if (picked) useInstead(picked.getAttribute("data-swap"), event.target.value);
+  });
   document.addEventListener("click", function (event) {
+    var back = event.target.closest("[data-swap-back]");
+    if (back) useInstead(back.getAttribute("data-swap-back"), "");
     var step = event.target.closest("[data-step]");
     if (!step) return;
     event.preventDefault();

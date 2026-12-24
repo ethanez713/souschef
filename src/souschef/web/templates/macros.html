@@ -275,6 +275,10 @@
     <span class="picker-choice" data-picker-value>{{ shown or current or 'Choose' }}</span>
   </button>
 </div>
+{{ picker_sheet(sheet_id, label, kind) }}
+{%- endmacro %}
+
+{% macro picker_sheet(sheet_id, label, kind) -%}
 {% call sheet(sheet_id, label) %}
 <div class="picker-search">
   <input type="search" name="q" value="" placeholder="Search" autocomplete="off" enterkeyhint="search"

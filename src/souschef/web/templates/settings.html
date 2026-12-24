@@ -115,18 +115,17 @@
     </details>
   </div>
 
-  <h2>Outbound calls</h2>
+  <h2>Importing from a link</h2>
   <div class="card">
     <div class="row">
-      <span>Outbound calls</span>
+      <span>Importing from a link</span>
       <span class="badge {{ 'warn' if settings.no_external else 'good' }}">
-        {{ 'blocked' if settings.no_external else 'allowed' }}
+        {{ 'off' if settings.no_external else 'on' }}
       </span>
     </div>
-    <p class="note">
-      When blocked, recipe imports are disabled. Set <code>SOUSCHEF_NO_EXTERNAL=false</code>
-      to allow them.
-    </p>
+    {% if settings.no_external %}
+    <p class="note">This server does not fetch recipe pages. Pasting a recipe still works.</p>
+    {% endif %}
   </div>
   </details>
 </main>

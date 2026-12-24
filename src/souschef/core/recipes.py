@@ -98,6 +98,14 @@ def repair_stored_text(session: Session, recipe: Recipe) -> None:
         session.flush()
 
 
+def _may_lack_amount(line: RecipeIngredient) -> bool:
+    return (
+        line.quantity is None
+        and line.quantity_is_vague
+        and any(character.isnumeric() for character in line.raw_text)
+    )
+
+
 def rematch_unmatched(session: Session, recipe: Recipe) -> None:
     """Give stored lines the match the catalog can make now.
 
@@ -106,11 +114,12 @@ def rematch_unmatched(session: Session, recipe: Recipe) -> None:
     ingredient is linked, so a correction the user already made stays put, and
     nothing here is written back into the alias table. A missing amount is
     filled when a re-parse finds one; an amount already stored is left alone.
+
+    Loading the parser takes over a second, so a page view reaches it only when
+    a line has something left to find.
     """
     pending = [
-        line
-        for line in recipe.ingredients
-        if line.ingredient_id is None or (line.quantity is None and line.quantity_is_vague)
+        line for line in recipe.ingredients if line.ingredient_id is None or _may_lack_amount(line)
     ]
     if not pending:
         return

@@ -455,6 +455,25 @@ def test_stored_unmatched_lines_resolve_when_the_recipe_is_read(
     assert recipe.ingredients[0].unit == "cup"
 
 
+def test_reading_a_recipe_does_not_parse_a_line_that_names_no_amount(
+    seeded_session: Session, owner: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        owner,
+        RawRecipe(title="Eggs", ingredients=["2 eggs", "Kosher salt, to taste"]),
+        source=RecipeSource.MANUAL,
+    )
+    assert recipe.ingredients[1].quantity is None
+
+    def parse(*_args: object) -> None:
+        raise AssertionError("parsed again")
+
+    monkeypatch.setattr("souschef.core.recipes.parse_and_match", parse)
+    requirements = recipe_requirements(seeded_session, recipe)
+    assert [r.is_vague for r in requirements.requirements] == [False, True]
+
+
 def test_rematch_does_not_override_a_chosen_ingredient(
     seeded_session: Session, owner: int
 ) -> None:

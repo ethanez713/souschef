@@ -81,8 +81,8 @@
   {% set shown_amount = check_amount %}
   {% set shown_unit = check_unit %}
 {% else %}
-  {% set shown_amount = check.believed|entry_amount(ingredient) %}
-  {% set shown_unit = ingredient|form_unit(check.believed) %}
+  {% set shown_amount = '' if unknown else check.believed|entry_amount(ingredient) %}
+  {% set shown_unit = ingredient|form_unit(check.needed if unknown else check.believed) %}
 {% endif %}
 {% set trail %}
   {% if unknown %}
@@ -101,9 +101,12 @@
   </form>
   {% endif %}
 {% endset %}
-{% set sub %}{% if not unknown %}have <span class="num">{{ check.believed|stock(ingredient) }}</span>?{% if for_recipes %} · {% endif %}{% endif %}{% if for_recipes %}for {{ for_recipes }}{% endif %}{% endset %}
+{% set facts = [] %}
+{% if check.needed > 0 %}{% set _ = facts.append('need ' ~ (check.needed|quantity(ingredient))) %}{% endif %}
+{% if not unknown %}{% set _ = facts.append('have ' ~ (check.believed|stock(ingredient)) ~ '?') %}{% endif %}
+{% if for_recipes %}{% set _ = facts.append('for ' ~ for_recipes) %}{% endif %}
 <div class="shop-row check-row">
-  {{ row(ingredient.name|fractions, sub=sub, trail=trail, name_sheet=('' if unknown else 'check-' ~ ingredient.id)) }}
+  {{ row(ingredient.name|fractions, sub=facts|join(' · '), trail=trail, name_sheet='check-' ~ ingredient.id) }}
 </div>
 {% call sheet('check-' ~ ingredient.id, ingredient.name, open=(check_for == ingredient.id)) %}
   {% if check_error and check_for == ingredient.id %}
@@ -124,6 +127,7 @@
           hx-post="/shopping/check/{{ ingredient.id }}/still" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
       <button class="block primary" type="submit">Still right</button>
     </form>
+    {% endif %}
     <form method="post" action="/shopping/check/{{ ingredient.id }}/amount"
           hx-post="/shopping/check/{{ ingredient.id }}/amount" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
       <div class="controls">
@@ -138,7 +142,6 @@
       </div>
       <button class="block" type="submit">Set amount</button>
     </form>
-    {% endif %}
   </div>
 {% endcall %}
 {% endmacro %}

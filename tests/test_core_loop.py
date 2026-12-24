@@ -41,7 +41,6 @@ from souschef.models import (
 from souschef.models.planning import ItemSource
 from souschef.planning.shopping import (
     CheckKind,
-    ShoppingError,
     add_manual_item,
     build_shopping_list,
     check_first_rows,
@@ -222,14 +221,14 @@ def test_manual_alias_takes_the_catalog_aisle(seeded_session: Session, owner: in
     assert added.ingredient_id == ing(seeded_session, "yellow onion").id
 
 
-def test_a_staple_cannot_be_added_or_stocked_from_the_list(
+def test_a_staple_that_ran_out_is_listed_by_hand_and_never_stocked(
     seeded_session: Session, owner: int
 ) -> None:
     oil = ing(seeded_session, "olive oil")
     today, end = _week()
     listing = build_shopping_list(seeded_session, owner, covers_from=today, covers_to=end)
-    with pytest.raises(ShoppingError, match="olive oil is assumed on hand"):
-        add_manual_item(seeded_session, listing, "olive oil")
+    assert add_manual_item(seeded_session, listing, "olive oil").ingredient_id == oil.id
+    listing.items.clear()
 
     listing.items.append(
         ShoppingListItem(
@@ -864,8 +863,8 @@ def test_manual_lines_and_skips_survive_the_page_rebuild(
     assert ">Produce<" in named.text
 
     staple = signed_in.post("/shopping/add", data={"name": "olive oil"})
-    assert staple.status_code == 400
-    assert "olive oil is assumed on hand, so it stays off the list." in staple.text
+    assert staple.status_code == 303
+    assert "olive oil" in signed_in.get("/shopping").text
 
     garbled = signed_in.post("/shopping/add", data={"name": "rice paper", "amount": "nope"})
     assert garbled.status_code == 400

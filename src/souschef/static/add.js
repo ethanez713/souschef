@@ -1,7 +1,7 @@
 (function () {
   var PACK = {
     bag: 1, jar: 1, bottle: 1, can: 1, box: 1, pack: 1,
-    bunch: 1, head: 1, dozen: 1, loaf: 1, carton: 1,
+    bunch: 1, head: 1, dozen: 1, loaf: 1, carton: 1, tub: 1,
   };
   var GRAM = 28.3495;
   var OZ_PER_LB = 16;

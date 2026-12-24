@@ -61,7 +61,7 @@ INPUT_UNITS = (
 )
 PACK_WORDS = (
     "bag", "jar", "bottle", "can", "box", "pack",
-    "bunch", "head", "dozen", "loaf", "carton",
+    "bunch", "head", "dozen", "loaf", "carton", "tub",
 )
 
 # Free-text unit spellings seen in recipes, mapped to pint names.
@@ -164,7 +164,7 @@ class IngredientPhysical:
 # is not that unit, and guessing a weight here has stored 40 kg of leaves.
 _NOT_A_KITCHEN_UNIT = frozenset({
     "bag", "bags", "box", "boxes", "jar", "jars", "carton", "cartons",
-    "bottle", "bottles", "pack", "packs", "packet", "packets",
+    "bottle", "bottles", "pack", "packs", "packet", "packets", "tub", "tubs",
 })
 
 # Garlic is counted in cloves (its grams_per_count is one clove). A typical
@@ -235,6 +235,7 @@ _PACK_LOOKUP.update({
     "dozens": "dozen",
     "loaves": "loaf",
     "cartons": "carton",
+    "tubs": "tub",
 })
 
 

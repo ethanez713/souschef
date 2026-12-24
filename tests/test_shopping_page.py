@@ -23,7 +23,7 @@ from tests.helpers import (
     undo_form,
 )
 
-from souschef.core.inventory import record_event
+from souschef.core.inventory import get_or_create_item, record_event, set_level
 from souschef.core.recipes import save_imported_recipe
 from souschef.ingest.recipes.jsonld import RawRecipe
 from souschef.models import (
@@ -37,6 +37,7 @@ from souschef.models import (
     ShoppingListItem,
     User,
 )
+from souschef.web.common import sync_shopping
 
 
 def test_shopping_list_generates_from_the_plan(
@@ -751,3 +752,59 @@ def test_a_line_with_accented_capitals_can_be_named_from_the_list(
     assert named.status_code == 303
     seeded_session.refresh(recipe.ingredients[0])
     assert recipe.ingredients[0].ingredient.name == "butter"
+
+
+def _ticked(client: TestClient, session: Session, name: str, **amount: str) -> int:
+    client.post("/shopping/add", data={"name": name, **amount})
+    item_id = shop_item_id(client.get("/shopping").text, name)
+    client.post(f"/shopping/item/{item_id}/check", data={"checked": "1"})
+    session.expire_all()
+    return item_id
+
+
+def test_a_stocked_trip_leaves_the_basket_and_can_be_bought_again(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    _ticked(signed_in, seeded_session, "coffee")
+    _ticked(signed_in, seeded_session, "olive oil")
+    signed_in.post("/shopping/stock")
+
+    assert basket_html(signed_in.get("/shopping").text) is None
+    assert signed_in.post("/shopping/add", data={"name": "coffee"}).status_code == 303
+    assert row_leads(signed_in.get("/shopping").text) == ["coffee"]
+
+
+def test_undoing_a_trip_puts_hand_added_rows_back_in_the_basket(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    _ticked(signed_in, seeded_session, "sandwich bread")
+    stocked = signed_in.post("/shopping/stock").headers["location"]
+    action, fields = undo_form(signed_in.get(stocked).text)
+    signed_in.post(action, data=fields)
+
+    basket = basket_html(signed_in.get("/shopping").text)
+    assert basket is not None
+    assert "sandwich bread" in basket
+
+
+def test_last_weeks_eggs_do_not_hide_this_weeks_minimum(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    eggs = ing(seeded_session, "eggs")
+    _ticked(signed_in, seeded_session, "eggs", amount="12", unit="count")
+    signed_in.post("/shopping/stock")
+    item = get_or_create_item(seeded_session, web_user.id, eggs)
+    item.restock_threshold = 6
+    set_level(seeded_session, web_user.id, eggs, 2)
+    seeded_session.commit()
+    sync_shopping(seeded_session, web_user.id)
+    seeded_session.commit()
+
+    page = signed_in.get("/shopping").text
+    assert row_leads(page) == ["eggs"]
+    assert basket_html(page) is None
+
+
+def test_a_tub_is_a_unit_the_list_accepts(signed_in: TestClient, seeded_session: Session) -> None:
+    form = {"name": "greek yogurt", "amount": "1", "unit": "tub"}
+    assert signed_in.post("/shopping/add", data=form).status_code == 303

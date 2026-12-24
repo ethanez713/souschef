@@ -55,7 +55,13 @@ from souschef.planning.shopping import (
 from souschef.web import auth
 from souschef.web.common import horizon, sync_shopping
 from souschef.web.forms import add_form_units, kitchen_unit_message
-from souschef.web.templating import page_generated_at, purchase_qty_text, render
+from souschef.web.templating import (
+    page_generated_at,
+    purchase_qty_text,
+    render,
+    stock_amount,
+    viewer_units,
+)
 
 router = APIRouter()
 
@@ -242,8 +248,10 @@ def _have_toast(db: Session, user: User, have: str, always: str) -> dict | None:
         if offered is not None and not offered.is_staple:
             extra_label = f"Always have {offered.name}"
             extra_action = f"/shopping/ingredient/{offered.id}/always"
+    system, show_alt = viewer_units(user)
+    amount = stock_amount(event.resulting_quantity, ingredient, system, show_alt)
     return _toast(
-        f"Marked {ingredient.name} as on hand",
+        f"Marked {ingredient.name} as on hand: {amount}",
         undo=f"/pantry/undo/{event.id}",
         extra_label=extra_label,
         extra_action=extra_action,
@@ -623,6 +631,8 @@ def _restore_stocked_rows(db: Session, user_id: int, ingredient_ids: set[int]) -
     if listing is not None:
         for item in listing.items:
             if item.ingredient_id in ingredient_ids:
+                if item.is_stocked and item.source == ItemSource.MANUAL:
+                    item.is_skipped = False
                 item.is_stocked = False
                 if item.ingredient_id is not None:
                     still_there.add(item.ingredient_id)
@@ -866,7 +876,9 @@ def amount_check(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    row = _check_of(db, user.id, ingredient_id, CheckKind.AUDIT)
+    row = _check_of(db, user.id, ingredient_id, CheckKind.AUDIT) or _check_of(
+        db, user.id, ingredient_id, CheckKind.UNKNOWN
+    )
     if row is None:
         return _missing_item(request)
     try:

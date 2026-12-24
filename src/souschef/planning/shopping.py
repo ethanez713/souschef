@@ -236,11 +236,15 @@ def _one_package(ingredient: CanonicalIngredient) -> tuple[float, str, str]:
     return 1.0, ingredient.base_unit, note
 
 
+# A bought package can land a gram under what the recipe asks for. That is not a second trip.
+_SHORT_BY_A_CRUMB = 0.01
+
+
 def _on_the_list(line: NeedLine) -> bool:
     """A buy line. Unknown stock is a check, not a purchase."""
     if not line.known:
         return False
-    if line.shortfall > 0:
+    if line.shortfall > line.needed * _SHORT_BY_A_CRUMB:
         return True
     return line.unknown_amount and line.have <= 0 and line.needed <= 0
 
@@ -271,6 +275,23 @@ def _write_generated(item: ShoppingListItem, line: NeedLine, position: int) -> N
     # the recipe that happened to need the same thing is gone.
     if item.source != ItemSource.MANUAL:
         item.source = line.source
+
+
+def _put_away_last_trip(
+    items: list[ShoppingListItem], still_needed: set[tuple[str, int | str]]
+) -> None:
+    """Take what the last trip stocked out of the basket, so the next one starts empty.
+
+    A food the kitchen is still short of goes back to being something to buy. A hand-added
+    row is hidden rather than deleted, so undoing the trip can bring it back.
+    """
+    for item in items:
+        if not item.is_stocked:
+            continue
+        if _item_key(item.ingredient_id, item.label) in still_needed:
+            item.is_checked = item.is_stocked = item.is_skipped = item.amount_edited = False
+        elif item.source == ItemSource.MANUAL:
+            item.is_skipped = True
 
 
 def _write_unnamed(item: ShoppingListItem, line: _UnnamedNeed, position: int) -> None:
@@ -459,6 +480,11 @@ def build_shopping_list(
     for item in list(shopping_list.items):
         if id(item) not in keepers:
             shopping_list.items.remove(item)
+
+    _put_away_last_trip(
+        list(shopping_list.items),
+        {_item_key(line.ingredient.id, line.ingredient.name) for line in ordered},
+    )
 
     generated: set[tuple[str, int | str]] = set()
     for position, line in enumerate(ordered):
@@ -764,12 +790,8 @@ def add_manual_item(
     if amount is not None and amount <= 0:
         raise ShoppingError("Amount has to be more than zero.")
 
+    # A plan never lists an "Always have" food. Adding it by hand says it ran out.
     ingredient = find_ingredient(session, clean)
-    if ingredient is not None and ingredient.is_staple:
-        raise ShoppingError(
-            f"{ingredient.name} is assumed on hand, so it stays off the list."
-        )
-
     label = ingredient.name if ingredient is not None else clean
     catalog_aisle = ingredient.aisle if ingredient is not None else None
     aisle = catalog_aisle or DEFAULT_AISLE

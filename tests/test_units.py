@@ -125,7 +125,7 @@ def test_the_add_form_accepts_the_settled_unit_list() -> None:
     )
     assert PACK_WORDS == (
         "bag", "jar", "bottle", "can", "box", "pack",
-        "bunch", "head", "dozen", "loaf", "carton",
+        "bunch", "head", "dozen", "loaf", "carton", "tub",
     )
 
 

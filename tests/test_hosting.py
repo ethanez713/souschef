@@ -28,6 +28,48 @@ def test_only_the_named_hosted_address_is_answered(
     assert signed_in.post("/settings/units", headers=cross_site).status_code == 403
 
 
+@pytest.mark.parametrize(
+    ("host", "origin", "status"),
+    [
+        ("127.0.0.1:8000", "http://127.0.0.1:8000", 303),
+        ("127.0.0.1:8000", "http://127.0.0.1:3000", 403),
+        ("127.0.0.1:8000", "http://localhost:8000", 403),
+        ("[::1]:8000", "http://[::1]:8000", 303),
+        ("kitchen.tail1.ts.net", "https://kitchen.tail1.ts.net", 303),
+        ("kitchen.tail1.ts.net", "https://kitchen.tail1.ts.net:443", 303),
+        ("kitchen.tail1.ts.net", "https://other.tail1.ts.net", 403),
+        ("127.0.0.1:8000", "null", 403),
+        ("127.0.0.1:8000", None, 303),
+    ],
+)
+def test_only_a_form_from_this_app_changes_anything(
+    signed_in: TestClient, host: str, origin: str | None, status: int
+) -> None:
+    headers = {"host": host} | ({"origin": origin} if origin is not None else {})
+    response = signed_in.post("/settings/theme", data={"theme": "dark"}, headers=headers)
+    assert response.status_code == status
+
+
+def test_a_failing_health_check_keeps_the_database_error_in_the_log(
+    signed_in: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    from souschef.db import get_db
+    from souschef.web.app import app
+
+    class Unreachable:
+        def execute(self, *_args: object) -> None:
+            raise RuntimeError("could not connect to db.internal.test")
+
+    app.dependency_overrides[get_db] = Unreachable
+    try:
+        response = signed_in.get("/healthz")
+    finally:
+        del app.dependency_overrides[get_db]
+    assert response.status_code == 503
+    assert "db.internal.test" not in response.text
+    assert "db.internal.test" in caplog.text
+
+
 def test_a_same_length_edit_is_not_served_stale(tmp_path: Path) -> None:
     script = tmp_path / "app.js"
     script.write_text("let timeout = 3")

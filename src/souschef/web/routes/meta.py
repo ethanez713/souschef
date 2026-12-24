@@ -80,9 +80,9 @@ def healthz(db: Session = Depends(get_db, scope="function")) -> JSONResponse:
     problems: list[str] = []
     try:
         db.execute(select(func.count()).select_from(CanonicalIngredient))
-    except Exception as exc:  # noqa: BLE001 - reported, not raised
+    except Exception:  # noqa: BLE001 - reported, not raised
         log.exception("Health check: database unreachable")
-        problems.append(f"database: {exc}")
+        problems.append("The database is unreachable")
 
     settings = get_settings()
     if not settings.secret_key:

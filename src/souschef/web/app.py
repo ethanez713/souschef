@@ -56,8 +56,13 @@ SLOW_REQUEST_SECONDS = 3.0
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
-def _origin_hostname(origin: str) -> str:
-    return (urlsplit(origin).hostname or "").lower()
+def _without_default_port(authority: str) -> str:
+    return authority.strip().lower().removesuffix(":443").removesuffix(":80")
+
+
+def _is_same_site(origin: str, host: str) -> bool:
+    """Whether a form came from this app. Another port of this machine is another app."""
+    return _without_default_port(urlsplit(origin).netloc) == _without_default_port(host)
 
 
 @app.middleware("http")
@@ -68,8 +73,8 @@ async def host_guard(request: Request, call_next):  # noqa: ANN001, ANN201
     (DNS rebinding) must not be answered. Tailscale serve sets Host to the
     ``*.ts.net`` name and adds ``X-Forwarded-*``; those headers stay allowed.
     ``SOUSCHEF_ALLOWED_HOSTS`` names a hosted install, whose platform admits only the owner.
-    A state-changing request whose Origin names a different host is a form
-    posted from another site.
+    A state-changing request whose Origin names a different host or port is a
+    form posted from another site.
     """
     host = request_hostname(request)
     named = LOOPBACK_HOSTS | get_settings().allowed_host_names
@@ -77,7 +82,7 @@ async def host_guard(request: Request, call_next):  # noqa: ANN001, ANN201
         return PlainTextResponse("This host is not allowed", status_code=403)
     if request.method not in _SAFE_METHODS:
         origin = request.headers.get("origin")
-        if origin is not None and _origin_hostname(origin) != host:
+        if origin is not None and not _is_same_site(origin, request.headers["host"]):
             return PlainTextResponse("Cross-site request refused", status_code=403)
     return await call_next(request)
 

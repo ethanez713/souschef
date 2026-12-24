@@ -1,6 +1,21 @@
-"""Drive and measure the SousChef tab in the phone's Chrome over DevTools (needs `adb forward tcp:9222 localabstract:chrome_devtools_remote`). Usage: phone_cdp.py "nav URL :: audit :: shot name". Commands: nav, tap, type, eval, audit, shot, full, text, wait, back."""
-# ruff: noqa
-import asyncio, base64, json, os, sys, urllib.request
+"""Drive and measure the SousChef tab in the phone's Chrome over DevTools.
+
+    adb forward tcp:9222 localabstract:chrome_devtools_remote
+    pyrun python scripts/phone_cdp.py "nav URL :: audit :: shot name"
+
+Commands: nav, tap, type, eval, audit, shot, full, text, wait, back.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
 import websockets
 
 SHOTS = "/tmp/phone_shots/"
@@ -29,39 +44,66 @@ AUDIT = r"""
 })()
 """
 
+
 class Tab:
-    def __init__(self, ws): self.ws, self.n, self.events = ws, 0, []
+    def __init__(self, ws):
+        self.ws, self.n, self.events = ws, 0, []
+
     async def call(self, method, **params):
-        self.n += 1; mid = self.n
+        self.n += 1
+        mid = self.n
         await self.ws.send(json.dumps({"id": mid, "method": method, "params": params}))
         while True:
             m = json.loads(await self.ws.recv())
             if m.get("id") == mid:
-                if "error" in m: raise RuntimeError(m["error"])
+                if "error" in m:
+                    raise RuntimeError(m["error"])
                 return m["result"]
             self.events.append(m)
+
     async def ev(self, js):
-        r = await self.call("Runtime.evaluate", expression=js, returnByValue=True, awaitPromise=True)
-        if "exceptionDetails" in r: return "JS ERROR: " + json.dumps(r["exceptionDetails"])[:400]
+        r = await self.call(
+            "Runtime.evaluate", expression=js, returnByValue=True, awaitPromise=True
+        )
+        if "exceptionDetails" in r:
+            return "JS ERROR: " + json.dumps(r["exceptionDetails"])[:400]
         return r["result"].get("value")
-    async def settle(self, t=0.9): 
+
+    async def settle(self, t=0.9):
         await asyncio.sleep(t)
         for _ in range(20):
-            if await self.ev("document.readyState") == "complete": break
+            if await self.ev("document.readyState") == "complete":
+                break
             await asyncio.sleep(0.2)
+
     async def shot(self, name, full=False):
         outs = []
-        if full: await self.ev("scrollTo(0,0)")
+        if full:
+            await self.ev("scrollTo(0,0)")
         for i in range(5 if full else 1):
             m = await self.call("Page.getLayoutMetrics")
             v = m["cssVisualViewport"]
-            r = await self.call("Page.captureScreenshot", format="jpeg", quality=70,
-                                clip={"x": 0, "y": v["pageY"], "width": v["clientWidth"], "height": v["clientHeight"], "scale": 0.5})
-            fn = name + (f"-{i+1}" if full else "") + ".jpg"
-            open(SHOTS + fn, "wb").write(base64.b64decode(r["data"])); outs.append(fn)
-            if not full or v["pageY"] + v["clientHeight"] >= m["cssContentSize"]["height"] - 2: break
-            await self.ev(f"scrollBy(0,{v['clientHeight'] - 130})"); await asyncio.sleep(0.35)
+            r = await self.call(
+                "Page.captureScreenshot",
+                format="jpeg",
+                quality=70,
+                clip={
+                    "x": 0,
+                    "y": v["pageY"],
+                    "width": v["clientWidth"],
+                    "height": v["clientHeight"],
+                    "scale": 0.5,
+                },
+            )
+            fn = name + (f"-{i + 1}" if full else "") + ".jpg"
+            Path(SHOTS + fn).write_bytes(base64.b64decode(r["data"]))
+            outs.append(fn)
+            if not full or v["pageY"] + v["clientHeight"] >= m["cssContentSize"]["height"] - 2:
+                break
+            await self.ev(f"scrollBy(0,{v['clientHeight'] - 130})")
+            await asyncio.sleep(0.35)
         return "shots " + " ".join(outs)
+
     async def tap(self, sel):
         js = f"""(() => {{ const q = {json.dumps(sel)}; let e;
           if (q.startsWith('text=')) {{ const t = q.slice(5).toLowerCase(); e = [...document.querySelectorAll('a,button,summary,label,input[type=submit],[role=button]')].find(x => (x.innerText||x.value||x.getAttribute('aria-label')||'').trim().toLowerCase() === t)
@@ -70,37 +112,84 @@ class Tab:
           if (!e) return null; e.scrollIntoView({{block:'center'}}); const r = e.getBoundingClientRect(); const x = r.x + r.width/2, y = r.y + r.height/2; const vv = visualViewport;
           const top = document.elementFromPoint(x, y); return {{x: x - vv.offsetLeft, y: y - vv.offsetTop, kb: Math.round(innerHeight - vv.height), hit: top === e || e.contains(top) || (top && top.contains(e)), top: top ? top.tagName + '.' + top.className : null}}; }})()"""
         p = await self.ev(js)
-        if not p: return f"tap {sel}: NOT FOUND"
-        await self.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": p["x"], "y": p["y"]}])
+        if not p:
+            return f"tap {sel}: NOT FOUND"
+        await self.call(
+            "Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": p["x"], "y": p["y"]}]
+        )
         await self.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
         await self.settle()
-        return f"tap {sel}: ok at {p['x']:.0f},{p['y']:.0f} kb={p['kb']}" + ("" if p["hit"] else f" (OBSCURED by {p['top']})") + " -> " + str(await self.ev("location.pathname+location.search"))
+        return (
+            f"tap {sel}: ok at {p['x']:.0f},{p['y']:.0f} kb={p['kb']}"
+            + ("" if p["hit"] else f" (OBSCURED by {p['top']})")
+            + " -> "
+            + str(await self.ev("location.pathname+location.search"))
+        )
+
 
 async def main(cmds):
     tabs = json.load(urllib.request.urlopen("http://localhost:9222/json"))
-    tab = next(t for t in tabs if t["type"] == "page" and ("localhost:801" in t["url"] or "127.0.0.1:801" in t["url"] or ".ts.net" in t["url"]))
+    tab = next(
+        t
+        for t in tabs
+        if t["type"] == "page"
+        and ("localhost:801" in t["url"] or "127.0.0.1:801" in t["url"] or ".ts.net" in t["url"])
+    )
     async with websockets.connect(tab["webSocketDebuggerUrl"], max_size=None) as ws:
         t = Tab(ws)
-        for d in ("Page", "Runtime", "Log", "Network"): await t.call(d + ".enable")
+        for d in ("Page", "Runtime", "Log", "Network"):
+            await t.call(d + ".enable")
         for c in cmds:
             op, _, arg = c.strip().partition(" ")
-            if op == "nav": await t.call("Page.navigate", url=arg); await t.settle(); out = "nav -> " + str(await t.ev("location.href"))
-            elif op == "eval": out = await t.ev(arg)
-            elif op == "audit": out = await t.ev(AUDIT)
-            elif op == "shot": out = await t.shot(arg)
-            elif op == "full": out = await t.shot(arg, True)
-            elif op == "tap": out = await t.tap(arg)
-            elif op == "type": 
-                sel, _, text = arg.partition(" <- "); await t.ev(f"(()=>{{const e=document.querySelector({json.dumps(sel)}); e.focus(); e.select&&e.select();}})()"); await t.call("Input.insertText", text=text); out = f"typed into {sel}"
-            elif op == "text": out = await t.ev("document.querySelector(%s)?.innerText" % json.dumps(arg or "main, body"))
-            elif op == "wait": await asyncio.sleep(float(arg)); out = "waited"
-            elif op == "back": await t.ev("history.back()"); await t.settle(); out = "back -> " + str(await t.ev("location.pathname"))
-            else: out = "unknown " + op
+            if op == "nav":
+                await t.call("Page.navigate", url=arg)
+                await t.settle()
+                out = "nav -> " + str(await t.ev("location.href"))
+            elif op == "eval":
+                out = await t.ev(arg)
+            elif op == "audit":
+                out = await t.ev(AUDIT)
+            elif op == "shot":
+                out = await t.shot(arg)
+            elif op == "full":
+                out = await t.shot(arg, True)
+            elif op == "tap":
+                out = await t.tap(arg)
+            elif op == "type":
+                sel, _, text = arg.partition(" <- ")
+                await t.ev(
+                    f"(()=>{{const e=document.querySelector({json.dumps(sel)}); e.focus(); e.select&&e.select();}})()"
+                )
+                await t.call("Input.insertText", text=text)
+                out = f"typed into {sel}"
+            elif op == "text":
+                out = await t.ev(
+                    f"document.querySelector({json.dumps(arg or 'main, body')})?.innerText"
+                )
+            elif op == "wait":
+                await asyncio.sleep(float(arg))
+                out = "waited"
+            elif op == "back":
+                await t.ev("history.back()")
+                await t.settle()
+                out = "back -> " + str(await t.ev("location.pathname"))
+            else:
+                out = "unknown " + op
             print(f"## {c.strip()[:70]}\n{out}")
         for e in t.events:
             m, p = e.get("method"), e.get("params", {})
-            if m == "Log.entryAdded" and p["entry"]["level"] in ("error", "warning"): print("LOG", p["entry"]["level"], p["entry"]["text"][:200], p["entry"].get("url", "")[-60:])
-            if m == "Runtime.exceptionThrown": print("EXC", json.dumps(p["exceptionDetails"])[:300])
-            if m == "Network.responseReceived" and p["response"]["status"] >= 400: print("HTTP", p["response"]["status"], p["response"]["url"][-70:])
+            if m == "Log.entryAdded" and p["entry"]["level"] in ("error", "warning"):
+                print(
+                    "LOG",
+                    p["entry"]["level"],
+                    p["entry"]["text"][:200],
+                    p["entry"].get("url", "")[-60:],
+                )
+            if m == "Runtime.exceptionThrown":
+                print("EXC", json.dumps(p["exceptionDetails"])[:300])
+            if m == "Network.responseReceived" and p["response"]["status"] >= 400:
+                print("HTTP", p["response"]["status"], p["response"]["url"][-70:])
 
-asyncio.run(main(" ".join(sys.argv[1:]).split("::")))
+
+if __name__ == "__main__":
+    asyncio.run(main(" ".join(sys.argv[1:]).split("::")))

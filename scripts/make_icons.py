@@ -156,6 +156,7 @@ def _outside_safe_zone(
         dy = y + 0.5 - center
         for x in range(size):
             pixel = pixels[x, y]
+            assert isinstance(pixel, tuple)
             if max(abs(pixel[i] - background[i]) for i in range(3)) < 8:
                 continue
             dx = x + 0.5 - center

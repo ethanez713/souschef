@@ -52,6 +52,9 @@ _NOTE_ASIDE = re.compile(
     re.IGNORECASE,
 )
 _TRAILING_OPTIONAL = re.compile(r",\s*optional\s*$", re.IGNORECASE)
+# The capital is the only thing that tells these two apart, and the tagger reads both as food.
+_SPOON_LETTER = re.compile(r"^([\d\s./¼½¾⅓⅔⅛⅜⅝⅞–-]*[\d¼½¾⅓⅔⅛⅜⅝⅞])\s*([Tt])\.?(?=\s)")
+_SPOONS = {"T": "tbsp", "t": "tsp"}
 _ASIDE_SPACE = re.compile(r"[ \t]{2,}")
 
 
@@ -160,6 +163,10 @@ def prepare_for_match(text: str) -> str:
     return _ASIDE_SPACE.sub(" ", cleaned).strip()
 
 
+def _spell_out_spoons(text: str) -> str:
+    return _SPOON_LETTER.sub(lambda found: f"{found[1]} {_SPOONS[found[2]]}", text)
+
+
 def _use_bundled_tagger() -> None:
     """Otherwise ingredient_parser downloads the model on import; a host may have no disk for it."""
     import nltk
@@ -182,7 +189,7 @@ def parse_line(text: str) -> ParsedIngredient:
     vague = _is_vague(raw)
 
     try:
-        parsed = parse_ingredient(raw)
+        parsed = parse_ingredient(_spell_out_spoons(raw))
     except Exception:  # noqa: BLE001 - any parser failure degrades to manual review
         return ParsedIngredient(
             raw_text=raw, name=raw, quantity=None, unit=None, preparation=None,
@@ -221,7 +228,7 @@ def parse_line(text: str) -> ParsedIngredient:
 def parse_and_match(text: str, matcher: IngredientMatcher) -> ParsedIngredient:
     """Parse a line and resolve it to a canonical ingredient."""
     raw = text.strip()
-    prepared = prepare_for_match(raw)
+    prepared = prepare_for_match(_spell_out_spoons(raw))
     parsed = parse_line(raw)
 
     # The whole line carries "or" alternatives the isolated name drops. The

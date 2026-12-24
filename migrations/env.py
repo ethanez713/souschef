@@ -18,8 +18,9 @@ from souschef.models import Base
 config = context.config
 url = config.attributes.get("url") or get_settings().sqlalchemy_url
 
-if config.config_file_name is not None:
-    # The default silences every logger the app already created.
+# The app passes a url and has its own logging, which this would replace. Only the bare
+# ``alembic`` command needs alembic.ini's.
+if config.config_file_name is not None and "url" not in config.attributes:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata

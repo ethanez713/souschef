@@ -8,9 +8,11 @@ artifact you routinely copy around and paste into issues.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import make_url
 
 from souschef.logconfig import (
     REQUEST_ID,
@@ -21,6 +23,12 @@ from souschef.logconfig import (
     scrub,
     set_request_id,
 )
+
+
+@pytest.fixture(autouse=True)
+def _app_logging_installed() -> None:
+    """A bare ``alembic`` command in another test replaces the root handlers."""
+    configure()
 
 
 @pytest.mark.parametrize(
@@ -98,6 +106,14 @@ def test_a_host_process_handler_does_not_stop_ours_being_installed() -> None:
         assert "hunter2x" not in ours[0].format(record)
     finally:
         root.handlers = before
+
+
+def test_migrating_from_the_app_leaves_its_logging_alone(tmp_path: Path) -> None:
+    from souschef.schema import upgrade_schema
+
+    before = list(logging.getLogger().handlers)
+    upgrade_schema(make_url(f"sqlite+pysqlite:///{tmp_path / 'kitchen.db'}"))
+    assert logging.getLogger().handlers == before
 
 
 def test_warnings_reach_the_log(caplog: pytest.LogCaptureFixture) -> None:

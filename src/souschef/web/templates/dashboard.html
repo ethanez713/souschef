@@ -22,12 +22,12 @@
         <p class="tonight-ready {{ tonight_readiness.tone }}">{{ tonight_readiness.text }}</p>
         <div class="tonight-actions">
           <a class="btn primary" href="/recipes/{{ tonight.recipe.id }}/cook?entry={{ tonight.id }}">Cook</a>
-          <a class="btn" href="/plan">Change</a>
+          <a class="btn" href="/plan?day={{ today.isoformat() }}">Change</a>
         </div>
       {% else %}
         <p class="tonight-title">{{ tonight.freeform_title }}</p>
         <div class="tonight-actions">
-          <a class="btn" href="/plan">Change</a>
+          <a class="btn" href="/plan?day={{ today.isoformat() }}">Change</a>
         </div>
       {% endif %}
     {% elif eaten %}
@@ -41,7 +41,7 @@
         {{ row(title, sub=offer_readiness.text, trail=trail, cls=offer_readiness.tone) }}
       {% endif %}
       <div class="tonight-actions">
-        <a class="btn{% if not offer %} primary{% endif %}" href="/plan">Plan something</a>
+        <a class="btn{% if not offer %} primary{% endif %}" href="/plan?day={{ today.isoformat() }}">Plan something</a>
       </div>
     {% endif %}
   </section>

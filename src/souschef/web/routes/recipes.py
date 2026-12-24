@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from souschef.config import local_date
 from souschef.core.belief import aware
 from souschef.core.inventory import known_ingredient_ids, pantry_view
 from souschef.core.recipes import (
@@ -39,7 +40,15 @@ from souschef.models import (
 from souschef.models.recipe import MAX_MINUTES, MAX_SERVINGS
 from souschef.planning.suggest import by_surface, probably_gone_ids, suggest
 from souschef.web import auth
-from souschef.web.common import PLAN_DAYS, default_servings, horizon, is_htmx, owned, sync_shopping
+from souschef.web.common import (
+    PAST_DAYS,
+    PLAN_DAYS,
+    default_servings,
+    horizon,
+    is_htmx,
+    owned,
+    sync_shopping,
+)
 from souschef.web.forms import kitchen_unit_message, whole_number
 from souschef.web.templating import render
 
@@ -319,10 +328,9 @@ def _recipe_page(
     ).all()
     latest = _latest_cook(db, user.id, recipe.id)
     live_cook = latest if latest is not None and latest.undone_at is None else None
-    show_cooked_today = False
-    if live_cook is not None:
-        age = datetime.now(UTC) - aware(live_cook.cooked_at)
-        show_cooked_today = age < timedelta(days=1)
+    cooked_day = local_date(aware(live_cook.cooked_at)) if live_cook is not None else None
+    if cooked_day is not None and cooked_day < today - timedelta(days=PAST_DAYS):
+        cooked_day = None
     return render(
         request,
         "recipe_detail.html",
@@ -344,7 +352,7 @@ def _recipe_page(
         cook_servings=default_servings(recipe),
         max_servings=MAX_SERVINGS,
         live_cook=live_cook,
-        show_cooked_today=show_cooked_today,
+        undoable_cook_day=cooked_day,
     )
 
 

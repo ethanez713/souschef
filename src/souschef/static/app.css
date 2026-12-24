@@ -312,10 +312,13 @@ dialog.sheet.sheet-stay[open] {
 }
 .add-package[hidden] { display: none; }
 
-.entry { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-top: var(--sp-2); }
+.entry { padding-top: var(--sp-2); }
 .entry + .entry { border-top: 1px solid var(--border-subtle); margin-top: var(--sp-2); }
-.entry > :first-child { flex: 1; min-width: 0; }
-.entry .btns { display: flex; align-items: center; gap: var(--sp-1); }
+.entry-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.entry-head .stack { flex: 1; }
+.entry .btns { flex-wrap: wrap; gap: var(--sp-2); }
+.entry .btns:not(:empty) { margin-top: var(--sp-2); }
+.entry .stepper { margin: 0; flex: 1 1 auto; }
 .servings input { width: 4rem; min-height: 44px; padding: 0 var(--sp-2); text-align: center; }
 
 /* ---------- shopping ---------- */
@@ -395,8 +398,8 @@ ol.method li:last-child { margin-bottom: 0; }
 }
 .stepper .stepper-btn { width: 44px; min-width: 44px; padding: 0; }
 .stepper-label { color: var(--text-muted); }
-.cooked-today { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; }
-.cooked-today form { margin: 0; }
+.cooked-lately { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; }
+.cooked-lately form { margin: 0; }
 button.notice {
   width: 100%; justify-content: flex-start; text-align: left; white-space: normal;
   border: 0; box-shadow: none; background: var(--warning-soft); color: var(--text-body);
@@ -527,6 +530,8 @@ a:focus-visible {
 .plan-slot-title {
   display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.plan-slot-state { flex: none; margin-left: var(--sp-2); color: var(--text-muted); font-size: var(--fs-body-sm); font-weight: var(--fw-regular); }
+.plan-slot-state.good { color: var(--jade-600); }
 .plan-slot:hover { background: var(--surface-hover); color: var(--text-heading); }
 .plan-slot.add:hover { color: var(--text-accent); }
 .plan-handle, .plan-spacer { width: 44px; min-width: 44px; height: 44px; flex: none; }
@@ -550,6 +555,7 @@ button.plan-handle:focus-visible { box-shadow: var(--ring-focus); }
 .sheet-body .dayadd { margin-top: var(--sp-3); }
 .dayadd-filter { margin: 0 0 var(--sp-3); }
 .dayadd [hidden] { display: none; }
+.dayadd-note { margin-bottom: var(--sp-3); }
 .dayadd-chips { display: flex; gap: var(--sp-2); }
 .dayadd-chips button { flex: 1; min-height: 48px; border-radius: var(--r-full); }
 .dayadd-option {

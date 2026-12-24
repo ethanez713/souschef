@@ -15,7 +15,8 @@
     {% for e in entries %}
     {% set title = e.recipe.title if e.recipe else e.freeform_title %}
     <div class="plan-meal">
-      <button type="button" class="plan-slot" data-sheet="day-{{ day.isoformat() }}"><span class="plan-slot-title">{{ title }}</span></button>
+      <button type="button" class="plan-slot" data-sheet="day-{{ day.isoformat() }}"><span class="plan-slot-title">{{ title }}</span>
+        {%- if e.cooked_at %}<span class="plan-slot-state good">Cooked</span>{% elif e.skipped_at %}<span class="plan-slot-state">Skipped</span>{% endif %}</button>
       {% if not e.cooked_at and not e.skipped_at %}
       <button type="button" class="plan-handle" data-move="{{ e.id }}" aria-label="Move {{ title }}" title="Drag to another day">{{ icon('grip-vertical', 16) }}</button>
       {% else %}
@@ -32,16 +33,31 @@
 
 {% macro entry_row(e, today) %}
   <div class="entry">
-    <div class="stack">
-      {% if e.recipe %}
-        <a href="/recipes/{{ e.recipe.id }}"><strong>{{ e.recipe.title }}</strong></a>
-      {% else %}
-        <strong>{{ e.freeform_title }}</strong>
-      {% endif %}
-      {% if e.cooked_at %}<span class="meta">Cooked</span>
-      {% elif e.skipped_at %}<span class="meta">Skipped</span>{% endif %}
+    <div class="entry-head">
+      <div class="stack">
+        {% if e.recipe %}
+          <a href="/recipes/{{ e.recipe.id }}"><strong>{{ e.recipe.title }}</strong></a>
+        {% else %}
+          <strong>{{ e.freeform_title }}</strong>
+        {% endif %}
+        {% if e.cooked_at %}<span class="meta">Cooked</span>
+        {% elif e.skipped_at %}<span class="meta">Skipped</span>{% endif %}
+      </div>
+      <form method="post" action="/plan/{{ e.id }}/remove" class="inline">
+        <button class="iconbtn bare small" type="submit" aria-label="Remove from plan" title="Remove from plan">{{ icon('x', 16) }}</button>
+      </form>
     </div>
     <div class="btns">
+      {% if e.id in entry_cooks %}
+        <form method="post" action="/recipes/{{ e.recipe.id }}/cooks/{{ entry_cooks[e.id] }}/undo" class="inline">
+          <input type="hidden" name="next" value="/plan">
+          <button class="btn small" type="submit">Not cooked after all</button>
+        </form>
+      {% elif e.skipped_at and not e.cooked_at %}
+        <form method="post" action="/plan/{{ e.id }}/unskip" class="inline">
+          <button class="btn small" type="submit">Put it back</button>
+        </form>
+      {% endif %}
       {% if e.recipe and not e.cooked_at and not e.skipped_at %}
         {# htmx swaps only this stepper from the redirected page, so the sheet stays open. #}
         <form method="post" action="/plan/{{ e.id }}/servings" class="stepper" id="serv-{{ e.id }}" aria-label="Servings for {{ e.recipe.title }}"
@@ -71,9 +87,6 @@
           <button class="btn small" type="submit">Skip</button>
         </form>
       {% endif %}
-      <form method="post" action="/plan/{{ e.id }}/remove" class="inline">
-        <button class="iconbtn bare small" type="submit" aria-label="Remove from plan" title="Remove from plan">{{ icon('x', 16) }}</button>
-      </form>
     </div>
   </div>
 {% endmacro %}
@@ -109,9 +122,17 @@
   {{ group_header('Next ' ~ (days|length) ~ ' days') }}
   {% for day in days %}
     {{ day_row(day, today, by_day[day]) }}
-    {% call sheet('day-' ~ day.isoformat(), day.strftime('%a %-d %b')) %}
+    {% call sheet('day-' ~ day.isoformat(), day.strftime('%a %-d %b'), open=(day == open_day)) %}
       {% for e in by_day[day] %}{{ entry_row(e, today) }}{% endfor %}
       <div class="dayadd">
+        <form method="post" action="/plan/day" class="controls dayadd-note" aria-label="Write in a meal for {{ day.strftime('%A %-d %B') }}">
+          <input type="hidden" name="plan_date" value="{{ day.isoformat() }}">
+          <div class="field">
+            <input name="note" required maxlength="{{ note_max }}" placeholder="Write one in, like tacos"
+                   aria-label="Write in a meal" autocomplete="off" enterkeyhint="done">
+          </div>
+          <button type="submit">Add</button>
+        </form>
         {# No autofocus: opening the sheet would raise the keyboard over the list. #}
         {% if show_recipe_filter %}
           <input type="search" class="dayadd-filter" data-dayadd-filter placeholder="Filter recipes"

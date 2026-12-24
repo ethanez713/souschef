@@ -1164,7 +1164,7 @@ def test_skipping_a_past_meal_keeps_it_and_debits_nothing(
     skipped = signed_in.post(f"/plan/{entry.id}/skip", data={"next": "/"})
 
     assert skipped.status_code == 303
-    assert skipped.headers["location"] == "/"
+    assert skipped.headers["location"].startswith("/?skipped_meal=")
     seeded_session.expire_all()
     saved = seeded_session.get(MealPlanEntry, entry.id)
     assert saved is not None

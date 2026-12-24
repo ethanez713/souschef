@@ -25,7 +25,7 @@ from souschef.web import auth
 from souschef.web.common import PAST_DAYS, horizon
 from souschef.web.routes.shopping import shop_counts
 from souschef.web.templating import render
-from souschef.web.toasts import change_toast, cook_toast
+from souschef.web.toasts import change_toast, cook_toast, skip_toast
 
 router = APIRouter()
 
@@ -61,6 +61,7 @@ def render_home(
     *,
     changed: int = 0,
     cooked_cook: int = 0,
+    skipped_meal: int = 0,
     form_error: str = "",
 ) -> HTMLResponse:
     today, horizon_end = horizon()
@@ -163,7 +164,8 @@ def render_home(
         step=step,
         tomorrow_title=_meal_title(tomorrow_entry) if tomorrow_entry is not None else "",
         change=change_toast(db, user, changed),
-        cook_toast=cook_toast(db, user, cooked_cook, "/"),
+        cook_toast=cook_toast(db, user, cooked_cook, "/")
+        or skip_toast(db, user, skipped_meal, "/"),
         form_error=form_error,
     )
 
@@ -173,7 +175,10 @@ def dashboard(
     request: Request,
     changed: int = 0,
     cooked_cook: int = 0,
+    skipped_meal: int = 0,
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
-    return render_home(request, db, user, changed=changed, cooked_cook=cooked_cook)
+    return render_home(
+        request, db, user, changed=changed, cooked_cook=cooked_cook, skipped_meal=skipped_meal
+    )

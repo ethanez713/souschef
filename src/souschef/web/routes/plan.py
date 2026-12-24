@@ -14,7 +14,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from starlette.datastructures import FormData
 
 from souschef.db import get_db
-from souschef.models import MealPlanEntry, MealSlot, Recipe, User
+from souschef.models import Cook, MealPlanEntry, MealSlot, Recipe, User
 from souschef.models.recipe import MAX_SERVINGS
 from souschef.planning.next_step import readiness_chip
 from souschef.planning.suggest import Suggestion, Surface, by_surface, suggest
@@ -29,7 +29,7 @@ from souschef.web.common import (
 )
 from souschef.web.forms import form_text, posted_form, safe_next, whole_number
 from souschef.web.templating import render
-from souschef.web.toasts import cook_toast
+from souschef.web.toasts import cook_toast, skip_toast
 
 router = APIRouter()
 
@@ -203,12 +203,25 @@ def _plan_toast(
     return _toast(f"Removed {title}", "/plan/restore?" + urlencode(fields))
 
 
+def _standing_cooks(db: Session, user_id: int, entries: list[MealPlanEntry]) -> dict[int, int]:
+    """Plan entry id to the cook that closed it, for the ones that can still be undone."""
+    closed = [entry.id for entry in entries if entry.cooked_at is not None]
+    cooks = db.execute(
+        select(Cook.plan_entry_id, Cook.id).where(
+            Cook.user_id == user_id, Cook.plan_entry_id.in_(closed), Cook.undone_at.is_(None)
+        )
+    )
+    return {entry_id: cook_id for entry_id, cook_id in cooks if entry_id is not None}
+
+
 @router.get("/plan", response_class=HTMLResponse)
 def plan_page(
     request: Request,
     skipped: int = 0,
     blocked: int = 0,
     cooked_cook: int = 0,
+    skipped_meal: int = 0,
+    day: str = "",
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
@@ -241,13 +254,17 @@ def plan_page(
         today=today,
         has_meals=any(by_day.values()),
         past_days=[day for day in shown if day < today and by_day[day]],
-        cook_toast=cook_toast(db, user, cooked_cook, "/plan"),
+        cook_toast=cook_toast(db, user, cooked_cook, "/plan")
+        or skip_toast(db, user, skipped_meal, "/plan"),
         recipe_groups=groups,
         show_recipe_filter=sum(len(options) for _, options in groups) > _FILTER_AFTER,
         week_end=week_end,
         skipped=bool(skipped),
         blocked=bool(blocked),
         plan_toast=_plan_toast(request, db, user),
+        entry_cooks=_standing_cooks(db, user.id, entries),
+        open_day=_parse_day(day),
+        note_max=_TITLE_MAX,
     )
 
 
@@ -382,11 +399,12 @@ NOTE_TITLES = ("Eating out", "Leftovers")
 @router.post("/plan/day")
 def plan_day(
     plan_date: date = Form(...),
-    choice: str = Form(...),
+    choice: str = Form(""),
+    note: str = Form(""),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    """Put one thing on one day: a recipe ("r:<id>") or a night off ("n:<title>")."""
+    """Put one thing on one day: a recipe ("r:<id>"), a night off ("n:<title>") or a note."""
     kind, _, value = choice.partition(":")
     entry: MealPlanEntry | None = None
     if kind == "r" and value.isdigit():
@@ -394,6 +412,8 @@ def plan_day(
         entry = _plan_recipe(db, user.id, recipe.id, plan_date, default_servings(recipe))
     elif kind == "n" and value in NOTE_TITLES:
         entry = _plan_note(db, user.id, plan_date, value)
+    elif title := _capped_title(note):
+        entry = _plan_note(db, user.id, plan_date, title)
     if entry is not None:
         db.flush()
         sync_shopping(db, user.id)
@@ -508,8 +528,26 @@ def skip_meal(
 ) -> Response:
     """Keep the plan entry and debit nothing. The meal didn't happen."""
     entry = owned(db, MealPlanEntry, entry_id, user, "plan entry")
+    target = safe_next(next_path)
     if entry.cooked_at is None and entry.skipped_at is None:
         entry.skipped_at = datetime.now(UTC)
+        db.flush()
+        sync_shopping(db, user.id)
+        if target in ("/", "/plan"):
+            target += f"?skipped_meal={entry.id}"
+    return RedirectResponse(target, status_code=303)
+
+
+@router.post("/plan/{entry_id}/unskip")
+def unskip_meal(
+    entry_id: int,
+    next_path: str = Form("/plan", alias="next"),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    entry = owned(db, MealPlanEntry, entry_id, user, "plan entry")
+    if entry.skipped_at is not None:
+        entry.skipped_at = None
         db.flush()
         sync_shopping(db, user.id)
     return RedirectResponse(safe_next(next_path), status_code=303)

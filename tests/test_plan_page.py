@@ -168,7 +168,9 @@ def test_the_plan_lists_every_day_with_a_picker_and_plans_a_recipe_once(
     seeded_session.commit()
     day = date.today().isoformat()
     page = signed_in.get("/plan")
-    assert page.text.count('action="/plan/day"') == 10
+    for offset in range(PLAN_DAYS):
+        listed = date.today() + timedelta(days=offset)
+        assert f'aria-label="Add to {listed:%A %-d %B}"' in page.text
     assert f'name="choice" value="r:{recipe.id}"' in page.text
     assert "<select" not in page.text
 
@@ -815,3 +817,80 @@ def test_another_users_plan_entry_servings_cannot_be_edited(
     assert signed_in.post(f"/plan/{entry.id}/servings", data={"servings": "2"}).status_code == 404
     seeded_session.refresh(entry)
     assert entry.servings == 4
+
+
+def _planned(session: Session, user: User, day: date) -> MealPlanEntry:
+    recipe = pasta_recipe(session, user)
+    entry = MealPlanEntry(
+        user_id=user.id, plan_date=day, slot=MealSlot.DINNER, recipe_id=recipe.id, servings=2
+    )
+    session.add(entry)
+    session.commit()
+    return entry
+
+
+def test_a_night_takes_a_note_in_your_own_words(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    day = (date.today() + timedelta(days=2)).isoformat()
+    added = signed_in.post(
+        "/plan/day",
+        data={"plan_date": day, "note": "  tacos or something  "},
+        follow_redirects=False,
+    )
+    entry = seeded_session.scalar(select(MealPlanEntry))
+    assert entry is not None and entry.freeform_title == "tacos or something"
+    assert "Added tacos or something" in signed_in.get(added.headers["location"]).text
+    assert "tacos or something" in sheet(signed_in.get("/plan").text, f"day-{day}")
+
+    signed_in.post("/plan/day", data={"plan_date": day, "note": "   "})
+    assert len(seeded_session.scalars(select(MealPlanEntry)).all()) == 1
+
+
+def test_a_skipped_meal_says_so_and_can_be_put_back(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    entry = _planned(seeded_session, web_user, date.today())
+
+    skipped = signed_in.post(f"/plan/{entry.id}/skip", data={"next": "/plan"})
+    page = signed_in.get(skipped.headers["location"]).text
+    assert "Skipped Pasta Night" in page
+    assert undo_action(page) == f"/plan/{entry.id}/unskip"
+    assert '<span class="plan-slot-state">Skipped</span>' in page
+
+    signed_in.post(f"/plan/{entry.id}/unskip")
+    seeded_session.expire_all()
+    assert seeded_session.get(MealPlanEntry, entry.id).skipped_at is None
+    assert "plan-slot-state" not in signed_in.get("/plan").text
+
+
+def test_a_meal_logged_late_by_mistake_can_be_taken_back_later(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    day = date.today() - timedelta(days=3)
+    entry = _planned(seeded_session, web_user, day)
+    signed_in.post(
+        f"/recipes/{entry.recipe_id}/cooked",
+        data={"entry_id": entry.id, "servings": 2, "cooked_on": day.isoformat()},
+    )
+
+    in_sheet = sheet(signed_in.get("/plan").text, f"day-{day.isoformat()}")
+    assert "Not cooked after all" in in_sheet
+    recipe_page = signed_in.get(f"/recipes/{entry.recipe_id}").text
+    assert f"Cooked {day.strftime('%a %-d %b')}" in recipe_page
+
+    undo = re.search(r'action="(/recipes/\d+/cooks/\d+/undo)"', in_sheet)
+    assert undo is not None
+    signed_in.post(undo.group(1), data={"next": "/plan"})
+    seeded_session.expire_all()
+    assert seeded_session.get(MealPlanEntry, entry.id).cooked_at is None
+
+
+def test_home_opens_the_plan_on_tonight(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    today = date.today().isoformat()
+    page = signed_in.get(f"/plan?day={today}").text
+    assert f'document.getElementById("day-{today}").showModal()' in page
+    assert ".showModal()</script>" not in signed_in.get("/plan").text
+    assert signed_in.get("/plan?day=nonsense").status_code == 200

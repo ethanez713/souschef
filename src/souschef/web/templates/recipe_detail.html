@@ -21,8 +21,9 @@
     {%- if recipe.times_cooked %} · cooked {{ recipe.times_cooked }}×{% endif %}
     {%- if planned_on %} · planned {% for d in planned_on %}{% set when = day_label(d, today)|string %}{{ when|lower if when in ('Today', 'Tomorrow') else when }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}
   </p>
-  {% if show_cooked_today %}
-  <div class="cooked-today">Cooked today · <form class="inline" method="post" action="/recipes/{{ recipe.id }}/cooks/{{ live_cook.id }}/undo"><button class="link" type="submit">Undo</button></form></div>
+  {% if undoable_cook_day %}
+  {% set when = day_label(undoable_cook_day, today)|string %}
+  <div class="cooked-lately">Cooked {{ when|lower if when in ('Today', 'Yesterday') else when }} · <form class="inline" method="post" action="/recipes/{{ recipe.id }}/cooks/{{ live_cook.id }}/undo"><button class="link" type="submit">Undo</button></form></div>
   {% endif %}
 
   {% if saved %}

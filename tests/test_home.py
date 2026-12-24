@@ -227,7 +227,7 @@ def test_a_planned_recipe_shows_one_cook_link_and_what_is_missing(
     assert 'class="tonight-ready warn"' in page
     assert page.count("Tonight Pasta") == 1
     assert "Cook this" not in page
-    assert 'href="/plan">Change</a>' in page
+    assert f'href="/plan?day={date.today().isoformat()}">Change</a>' in page
     assert "Nothing planned tonight" not in page
     assert "Tomorrow ·" not in page
     _no_old_home(page)
@@ -245,7 +245,7 @@ def test_nothing_planned_says_so(
     assert "Nothing planned tonight" in page
     assert _cook_anchors(page) == []
     assert "Cook this" not in page
-    assert 'href="/plan">Plan something</a>' in page
+    assert f'href="/plan?day={date.today().isoformat()}">Plan something</a>' in page
     assert "Tomorrow ·" not in page
     assert 'class="list-row home-step" href="/recipes?import=1"' in page
     _no_old_home(page)
@@ -335,7 +335,7 @@ def test_a_freeform_night_has_no_cook_link(
     assert _cook_anchors(page) == []
     assert "Cook this" not in page
     assert recipe.title not in page
-    assert 'href="/plan">Change</a>' in page
+    assert f'href="/plan?day={date.today().isoformat()}">Change</a>' in page
     assert "Nothing planned tonight" not in page
     assert "You&#39;re set" in page
     assert 'class="list-row home-step" href=' not in page

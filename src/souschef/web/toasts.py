@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from souschef.models import CanonicalIngredient, Cook, EventReason, InventoryEvent, Recipe, User
+from souschef.models import (
+    CanonicalIngredient,
+    Cook,
+    EventReason,
+    InventoryEvent,
+    MealPlanEntry,
+    Recipe,
+    User,
+)
 from souschef.web.templating import stock_amount, viewer_units
 
 
@@ -21,6 +29,19 @@ def cook_toast(db: Session, user: User, cook_id: int, return_to: str) -> dict | 
     return {
         "message": f"Cooked {recipe.title}",
         "undo": f"/recipes/{recipe.id}/cooks/{cook.id}/undo",
+        "return_to": return_to,
+    }
+
+
+def skip_toast(db: Session, user: User, entry_id: int, return_to: str) -> dict | None:
+    """The "Skipped X" toast with its Undo, for one of this user's skipped meals."""
+    entry = db.get(MealPlanEntry, entry_id) if entry_id else None
+    if entry is None or entry.user_id != user.id or entry.skipped_at is None:
+        return None
+    title = entry.recipe.title if entry.recipe is not None else entry.freeform_title
+    return {
+        "message": f"Skipped {title}",
+        "undo": f"/plan/{entry.id}/unskip",
         "return_to": return_to,
     }
 

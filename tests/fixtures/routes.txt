@@ -29,6 +29,7 @@ POST /plan/{entry_id}/move
 POST /plan/{entry_id}/remove
 POST /plan/{entry_id}/servings
 POST /plan/{entry_id}/skip
+POST /plan/{entry_id}/unskip
 POST /recipes
 POST /recipes/import
 POST /recipes/paste

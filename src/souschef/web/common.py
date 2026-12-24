@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from souschef import logconfig
 from souschef.config import local_today
-from souschef.core.matching import IngredientMatcher, MatchMethod
+from souschef.core.catalog import find_ingredient
 from souschef.core.units import (
     NeedsPackage,
     UnitChip,
@@ -462,24 +462,11 @@ def _change_toast(db: Session, user: User, event_id: int) -> dict | None:
     return {"message": message, "event_id": event.id}
 
 
-def ingredient_for_add(db: Session, name: str) -> CanonicalIngredient | None:
-    """The catalog row an add form would reuse, or None for a new name."""
-    clean = name.strip()
-    if not clean:
-        return None
-    match = IngredientMatcher(db).match(clean)
-    if match.method not in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT):
-        return None
-    if match.ingredient_id is None:
-        return None
-    return db.get(CanonicalIngredient, match.ingredient_id)
-
-
 def add_form_units(
     db: Session, name: str, posted_unit: str, system: str
 ) -> tuple[list[UnitChip], str]:
     """Unit chips and the package caption for an add sheet that already names an ingredient."""
-    ingredient = ingredient_for_add(db, name)
+    ingredient = find_ingredient(db, name)
     if ingredient is None:
         return [], ""
     return add_unit_choices(ingredient, posted_unit), package_caption(ingredient, system or "us")

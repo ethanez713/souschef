@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from souschef.config import local_today
+from souschef.core.catalog import create_ingredient, find_ingredient
 from souschef.core.inventory import (
     confirm_level,
     discard_item,
@@ -21,7 +22,6 @@ from souschef.core.inventory import (
     save_package_size,
     undo_event,
 )
-from souschef.core.matching import IngredientMatcher, MatchMethod
 from souschef.core.spoilage import freshness_by_ingredient
 from souschef.core.units import (
     InputUnitError,
@@ -39,7 +39,6 @@ from souschef.core.units import (
 )
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient, EventReason, InventoryEvent, PantryItem, User
-from souschef.models.ingredient import IngredientCategory
 from souschef.web import auth
 from souschef.web.common import (
     _adhoc_units,
@@ -490,10 +489,7 @@ def add_to_pantry(
     if amount <= 0:
         return show("Amount has to be more than zero.")
 
-    match = IngredientMatcher(db).match(clean_name)
-    ingredient: CanonicalIngredient | None = None
-    if match.method in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT):
-        ingredient = db.get(CanonicalIngredient, match.ingredient_id)
+    ingredient = find_ingredient(db, clean_name)
 
     typed = unit
     count_noun = ingredient.count_noun if ingredient is not None else None
@@ -532,11 +528,7 @@ def add_to_pantry(
         )
         if ingredient is None:
             base_unit, _store_unit = _adhoc_units(resolved.unit or "")
-            ingredient = CanonicalIngredient(
-                name=clean_name, category=IngredientCategory.OTHER, base_unit=base_unit
-            )
-            db.add(ingredient)
-            db.flush()
+            ingredient = create_ingredient(db, clean_name, base_unit=base_unit)
         event = record_event(
             db,
             user.id,

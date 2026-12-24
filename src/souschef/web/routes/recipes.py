@@ -11,8 +11,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from souschef.core.catalog import create_ingredient, find_ingredient
 from souschef.core.inventory import pantry_view
-from souschef.core.matching import IngredientMatcher, MatchMethod
+from souschef.core.matching import IngredientMatcher
 from souschef.core.recipes import (
     create_manual_recipe,
     edit_recipe,
@@ -34,7 +35,7 @@ from souschef.models import (
     RecipeSource,
     User,
 )
-from souschef.models.ingredient import AliasSource, IngredientCategory
+from souschef.models.ingredient import AliasSource
 from souschef.models.recipe import MAX_MINUTES
 from souschef.planning.suggest import by_surface, probably_gone_ids, suggest
 from souschef.web import auth
@@ -560,24 +561,13 @@ def assign_named_match(
 
     from souschef.ingest.recipes.parsing import parse_line
 
-    matcher = IngredientMatcher(db)
-    match = matcher.match(clean)
-    if match.method in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT):
-        ingredient = db.get(CanonicalIngredient, match.ingredient_id)
-    else:
-        ingredient = CanonicalIngredient(
-            name=clean,
-            category=IngredientCategory.OTHER,
-            base_unit=_base_unit_for_named_line(lines[0].unit or ""),
-        )
-        db.add(ingredient)
-        db.flush()
-    if ingredient is None:
-        raise HTTPException(status_code=404, detail="No such ingredient")
+    ingredient = find_ingredient(db, clean) or create_ingredient(
+        db, clean, base_unit=_base_unit_for_named_line(lines[0].unit or "")
+    )
 
     parsed_name = parse_line(raw_text).name.strip()
     if parsed_name and parsed_name.casefold() != raw_text.strip().casefold():
-        matcher.learn(parsed_name, ingredient.id, source=AliasSource.MANUAL)
+        IngredientMatcher(db).learn(parsed_name, ingredient.id, source=AliasSource.MANUAL)
     for line in lines:
         line.ingredient_id = ingredient.id
         line.match_confidence = 1.0

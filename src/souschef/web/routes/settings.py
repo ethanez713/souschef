@@ -8,11 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from souschef.config import get_settings, local_today
+from souschef.core.catalog import create_ingredient, find_ingredient
 from souschef.core.crypto import encrypt
-from souschef.core.matching import IngredientMatcher, MatchMethod
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient, StoredCredential, User
-from souschef.models.ingredient import IngredientCategory
 from souschef.models.settings import CredentialKind
 from souschef.web import auth
 from souschef.web.common import (
@@ -114,22 +113,7 @@ def add_staple(
             error="Enter the ingredient to assume.",
             status_code=400,
         )
-    match = IngredientMatcher(db).match(clean)
-    if (
-        match.method in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT)
-        and match.ingredient_id is not None
-    ):
-        ingredient = db.get(CanonicalIngredient, match.ingredient_id)
-        if ingredient is None:
-            raise HTTPException(status_code=404, detail="No such ingredient")
-    else:
-        ingredient = CanonicalIngredient(
-            name=clean,
-            category=IngredientCategory.OTHER,
-            base_unit="count",
-        )
-        db.add(ingredient)
-        db.flush()
+    ingredient = find_ingredient(db, clean) or create_ingredient(db, clean)
     ingredient.is_staple = True
     db.flush()
     _sync_shopping(db, user.id)

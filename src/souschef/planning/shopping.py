@@ -22,10 +22,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from souschef.core.audit import AuditReason, build_audit
+from souschef.core.catalog import create_ingredient, find_ingredient
 from souschef.core.inventory import (
     INFERRED_PURCHASE_CONFIDENCE,
     known_ingredient_ids,
@@ -34,7 +35,6 @@ from souschef.core.inventory import (
     record_event,
     save_package_size,
 )
-from souschef.core.matching import IngredientMatcher, MatchMethod
 from souschef.core.recipes import recipe_requirements
 from souschef.core.units import (
     InputUnitError,
@@ -57,7 +57,6 @@ from souschef.models import (
     ShoppingListItem,
     ShoppingListStatus,
 )
-from souschef.models.ingredient import IngredientCategory
 from souschef.models.planning import ItemSource
 from souschef.planning.suggest import nonoptional_unmatched
 
@@ -556,22 +555,7 @@ def listed_purchase(
     return 1.0, ingredient.base_unit
 
 
-def _exact_ingredient(session: Session, name: str) -> CanonicalIngredient | None:
-    match = IngredientMatcher(session).match(name)
-    if match.method not in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT):
-        return None
-    if match.ingredient_id is None:
-        return None
-    return session.get(CanonicalIngredient, match.ingredient_id)
-
-
 def _create_adhoc(session: Session, name: str, unit: str | None) -> CanonicalIngredient:
-    clean = name.strip()
-    existing = session.scalar(
-        select(CanonicalIngredient).where(func.lower(CanonicalIngredient.name) == clean.casefold())
-    )
-    if existing is not None:
-        return existing
     base = "count"
     cleaned = (unit or "").strip()
     if cleaned and not is_package_count(cleaned):
@@ -580,18 +564,13 @@ def _create_adhoc(session: Session, name: str, unit: str | None) -> CanonicalIng
         except UnitConversionError:
             dim = None
         base = {"mass": "g", "volume": "ml"}.get(str(dim), "count")
-    ingredient = CanonicalIngredient(
-        name=clean, category=IngredientCategory.OTHER, base_unit=base
-    )
-    session.add(ingredient)
-    session.flush()
-    return ingredient
+    return create_ingredient(session, name, base_unit=base)
 
 
 def _ingredient_for_stock(session: Session, item: ShoppingListItem) -> CanonicalIngredient | None:
     if item.ingredient_id is not None:
         return session.get(CanonicalIngredient, item.ingredient_id)
-    found = _exact_ingredient(session, item.label)
+    found = find_ingredient(session, item.label)
     if found is not None:
         return found
     if not item.label.strip():
@@ -768,7 +747,7 @@ def add_manual_item(
     if amount is not None and amount <= 0:
         raise ShoppingError("Amount has to be more than zero.")
 
-    ingredient = _exact_ingredient(session, clean)
+    ingredient = find_ingredient(session, clean)
     if ingredient is not None and ingredient.is_staple:
         raise ShoppingError(
             f"{ingredient.name} is assumed on hand, so it stays off the list."

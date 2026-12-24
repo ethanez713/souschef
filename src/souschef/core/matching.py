@@ -433,10 +433,17 @@ class IngredientMatcher:
         "This is" / "Wrong match" is the user naming the food. Fuzzy-matching
         that text back onto the row they are correcting is how "smoked paprika"
         stayed paprika with no message.
+
+        The lookup keys drop a parenthetical, split at "or" and keep only Latin
+        letters, so a name such as "Kewpie (mayo)" or "豆腐" is found as written.
         """
-        hit = self._hit(normalize(text))
-        if hit is not None:
-            return hit
+        found = self.match(text)
+        if found.method in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT):
+            return found
+        written = text.strip().casefold()
+        for ingredient_id, name in self._names.items():
+            if name.casefold() == written:
+                return MatchResult(ingredient_id, name, 1.0, MatchMethod.NAME_EXACT)
         return MatchResult(None, None, 0.0, MatchMethod.NONE)
 
     def _fuzzy(self, cleaned: str) -> MatchResult:

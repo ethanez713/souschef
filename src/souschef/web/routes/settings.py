@@ -160,6 +160,10 @@ def save_nyt_cookie(
     value = cookie.strip()
     if not value:
         return _settings_page(request, db, user, error="Cookie is empty", status_code=400)
+    if not value.isascii() or not value.isprintable():
+        return _settings_page(
+            request, db, user, error="That isn't a cookie. Copy the value again.", status_code=400
+        )
 
     credential = _nyt_credential(db, user)
     if credential is None:

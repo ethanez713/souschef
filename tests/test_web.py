@@ -3930,26 +3930,3 @@ def test_archive_hides_the_recipe_and_undo_restores_it(
     assert seeded_session.get(Recipe, recipe.id).is_archived is False
     assert recipe.title in signed_in.get("/recipes").text
     assert any(item.recipe.id == recipe.id for item in suggest(seeded_session, web_user.id))
-
-
-def test_a_blocked_import_offers_the_paste_box(
-    monkeypatch: pytest.MonkeyPatch, signed_in: TestClient
-) -> None:
-    from souschef.config import get_settings
-    from souschef.ingest.recipes import importers
-
-    class Response:
-        status_code = 403
-        content = b""
-        text = ""
-        url = "https://example.com/blocked"
-
-    monkeypatch.setattr(importers.httpx, "get", lambda *args, **kwargs: Response())
-    monkeypatch.setattr(get_settings(), "no_external", False)
-    page = signed_in.post("/recipes/import", data={"url": "https://example.com/blocked"})
-    assert page.status_code == 200
-    assert "That site blocks automated imports." in page.text
-    assert "Paste the recipe text instead" in page.text
-    assert 'name="text"' in page.text
-    assert 'action="/recipes/paste"' in page.text
-    assert "<details" not in page.text

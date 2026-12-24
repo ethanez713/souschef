@@ -266,7 +266,7 @@ def extract_recipe(html: str, *, source_url: str | None = None) -> RawRecipe | N
     for block in collector.blocks:
         try:
             payload = json.loads(block)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue
 
         for node in _iter_nodes(payload):

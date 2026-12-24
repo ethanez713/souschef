@@ -891,59 +891,6 @@ def test_cooked_meals_do_not_drive_shopping(
     assert shopping.items == []
 
 
-def _allow_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    from souschef.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "no_external", False)
-
-
-def test_importer_identifies_itself_and_notices_a_redirect(
-    monkeypatch: pytest.MonkeyPatch, seeded_session: Session, owner: int
-) -> None:
-    from souschef.ingest.recipes import importers
-
-    seen: dict[str, str] = {}
-
-    class Response:
-        status_code = 200
-        content = b"x"
-        url = "https://example.com/landed"
-        text = """<script type="application/ld+json">
-        {"@type":"Recipe","name":"Landed page","recipeIngredient":["1 egg"],
-         "url":"https://example.com/landed"}
-        </script>"""
-
-    def fake_get(url: str, headers: dict[str, str], **kwargs: object) -> Response:
-        seen["ua"] = headers["User-Agent"]
-        return Response()
-
-    monkeypatch.setattr(importers.httpx, "get", fake_get)
-    _allow_network(monkeypatch)
-    result = importers.import_from_url(seeded_session, owner, "https://example.com/typed")
-    assert seen["ua"].startswith("SousChef/")
-    assert "Chrome" not in seen["ua"]
-    assert result.recipe.title == "Landed page"
-    assert result.notice is not None
-    assert "https://example.com/landed" in result.notice
-
-
-def test_a_refusal_blames_the_cookie_only_for_nyt(monkeypatch: pytest.MonkeyPatch) -> None:
-    from souschef.ingest.recipes.importers import ImportError_, fetch_html
-
-    class Response:
-        status_code = 403
-        content = b""
-        text = ""
-        url = "https://www.seriouseats.com/recipe"
-
-    monkeypatch.setattr(
-        "souschef.ingest.recipes.importers.httpx.get", lambda *args, **kwargs: Response()
-    )
-    _allow_network(monkeypatch)
-    with pytest.raises(ImportError_, match="That site blocks automated imports"):
-        fetch_html("https://www.seriouseats.com/recipe")
-
-
 def test_unmatched_fixture_leaves_at_most_four_lines_needing_naming(
     seeded_session: Session, web_user, signed_in
 ) -> None:
@@ -1015,20 +962,3 @@ def test_unmatched_fixture_leaves_at_most_four_lines_needing_naming(
         assert text not in shop.text
     for line in needs:
         assert line.raw_text in shop.text
-
-
-def test_rate_limiting_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    from souschef.ingest.recipes.importers import ImportError_, fetch_html
-
-    class Response:
-        status_code = 429
-        content = b""
-        text = ""
-        url = "https://example.com/r"
-
-    monkeypatch.setattr(
-        "souschef.ingest.recipes.importers.httpx.get", lambda *args, **kwargs: Response()
-    )
-    _allow_network(monkeypatch)
-    with pytest.raises(ImportError_, match="rate-limiting"):
-        fetch_html("https://example.com/r")

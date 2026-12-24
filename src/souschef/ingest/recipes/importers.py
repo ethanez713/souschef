@@ -19,7 +19,9 @@ so a test can never quietly reach a real service.
 
 from __future__ import annotations
 
+import ipaddress
 import re
+import socket
 from dataclasses import dataclass
 
 import httpx
@@ -40,6 +42,7 @@ log = get_logger("souschef.import")
 # refusing the import; pretending to be Chrome is what produced the 403.
 USER_AGENT = "SousChef/1.0 (single-page recipe import)"
 REQUEST_TIMEOUT = 20.0
+MAX_PAGE_BYTES = 10_000_000
 
 _NYT_HOST = re.compile(r"(^|\.)cooking\.nytimes\.com$", re.IGNORECASE)
 _NYT_RECIPE_ID = re.compile(r"/recipes/(\d+)")
@@ -106,6 +109,27 @@ def get_nyt_cookie(session: Session, user_id: int) -> str | None:
         return None
 
 
+def _cookie_jar(header: str) -> httpx.Cookies:
+    """The saved cookie, sent to nytimes.com over HTTPS and nowhere a redirect may lead."""
+    jar = httpx.Cookies()
+    for pair in filter(None, (part.strip() for part in header.split(";"))):
+        name, named, value = pair.partition("=")
+        if not named:
+            name, value = "NYT-S", pair
+        jar.set(name, value, domain=".nytimes.com")
+    for cookie in jar.jar:
+        cookie.secure = True
+    return jar
+
+
+def _is_private_host(host: str) -> bool:
+    try:
+        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return any(not ipaddress.ip_address(entry[4][0]).is_global for entry in found)
+
+
 def fetch_html(url: str, *, cookie: str | None = None) -> tuple[str, str]:
     """Fetch one page. The only place this module touches the network.
 
@@ -113,21 +137,38 @@ def fetch_html(url: str, *, cookie: str | None = None) -> tuple[str, str]:
     back as a different page, and that final address is the recipe we saved.
     """
     _guard_external(f"fetch {url}")
+    try:
+        typed = httpx.URL(url)
+    except httpx.InvalidURL as exc:
+        raise ImportError_("That isn't a web address.") from exc
 
-    headers = {
-        "User-Agent": USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml",
-        "Accept-Language": "en-US,en;q=0.9",
-    }
-    if cookie:
-        headers["Cookie"] = cookie
+    def refuse_redirect_inwards(request: httpx.Request) -> None:
+        # A page on the internet has no business sending this machine to its own network.
+        if request.url.host != typed.host and _is_private_host(request.url.host):
+            raise ImportError_("That page redirects to a private address, so it was not opened.")
 
     log.info("Fetching %s (authenticated=%s)", url, bool(cookie))
+    body = bytearray()
     try:
-        response = httpx.get(
-            url, headers=headers, timeout=REQUEST_TIMEOUT, follow_redirects=True
-        )
-    except httpx.HTTPError as exc:
+        with (
+            httpx.Client(
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "text/html,application/xhtml+xml",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+                cookies=_cookie_jar(cookie) if cookie else None,
+                timeout=REQUEST_TIMEOUT,
+                follow_redirects=True,
+                event_hooks={"request": [refuse_redirect_inwards]},
+            ) as client,
+            client.stream("GET", typed) as response,
+        ):
+            for chunk in response.iter_bytes():
+                body += chunk
+                if len(body) > MAX_PAGE_BYTES:
+                    raise ImportError_("That page is too large to be a recipe.")
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         log.warning("Fetch failed for %s: %s", url, exc)
         raise ImportError_(f"Could not reach {url}: {exc}") from exc
 
@@ -149,8 +190,8 @@ def fetch_html(url: str, *, cookie: str | None = None) -> tuple[str, str]:
         raise ImportError_(f"{url} returned HTTP {response.status_code}")
 
     final_url = str(response.url)
-    log.info("Fetched %s (%d bytes)", final_url, len(response.content))
-    return response.text, final_url
+    log.info("Fetched %s (%d bytes)", final_url, len(body))
+    return body.decode(response.encoding or "utf-8", errors="replace"), final_url
 
 
 def import_from_url(session: Session, user_id: int, url: str) -> ImportResult:
@@ -166,6 +207,8 @@ def import_from_url(session: Session, user_id: int, url: str) -> ImportResult:
 
     nyt = is_nyt_url(url)
     cookie = get_nyt_cookie(session, user_id) if nyt else None
+    if nyt:
+        url = str(httpx.URL(url).copy_with(scheme="https", port=None))
 
     if nyt and not cookie:
         raise ImportError_(

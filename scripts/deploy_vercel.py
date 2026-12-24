@@ -23,7 +23,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
@@ -57,7 +57,7 @@ def main() -> int:
     except (
         DeployError, SnapshotError, SQLAlchemyError, httpx.HTTPError, subprocess.CalledProcessError
     ) as exc:
-        print(f"Not deployed: {exc}", file=sys.stderr)
+        print(f"Deploy failed: {exc}", file=sys.stderr)
         return 1
     return 0
 
@@ -264,16 +264,31 @@ def refuse_strangers(
     visitor = visitor or httpx.Client(timeout=30)
     for path in ("/", "/healthz", "/pantry", "/static/app.css"):
         for _attempt in range(PUBLISH_ATTEMPTS):
-            response = visitor.get(f"https://{host}{path}", follow_redirects=False)
-            if not is_not_published_yet(response):
-                break
+            try:
+                response = visitor.get(f"https://{host}{path}", follow_redirects=False)
+            except httpx.TransportError as exc:
+                answer = f"no answer ({exc})"
+            else:
+                if is_vercel_login(response):
+                    break
+                answer = f"a {response.status_code}"
+                if not is_not_published_yet(response):
+                    _pause(api, project_id, path, answer)
             time.sleep(PUBLISH_WAIT_SECONDS)
-        if not is_vercel_login(response):
-            _json(api.post(f"/v1/projects/{project_id}/pause"))
-            raise DeployError(
-                f"{path} gave a visitor who was not signed in a {response.status_code} instead "
-                "of Vercel's login, so the project is paused (resume it in the Vercel dashboard)"
-            )
+        else:
+            _pause(api, project_id, path, answer)
+
+
+def _pause(api: httpx.Client, project_id: str, path: str, answer: str) -> NoReturn:
+    found = f"{path} gave a visitor who was not signed in {answer} instead of Vercel's login"
+    try:
+        _json(api.post(f"/v1/projects/{project_id}/pause"))
+    except (DeployError, httpx.HTTPError) as exc:
+        raise DeployError(
+            f"{found}, and the project could NOT be paused: {exc}. Pause it in the Vercel "
+            "dashboard now"
+        ) from exc
+    raise DeployError(f"{found}, so the project is paused (resume it in the Vercel dashboard)")
 
 
 def check_health(api: httpx.Client, project_id: str, host: str) -> None:

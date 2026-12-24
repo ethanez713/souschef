@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+from collections.abc import Callable
 from types import ModuleType
 
 import httpx
@@ -100,6 +101,51 @@ def test_an_address_that_never_shows_the_login_is_paused(
             _client(vercel), "prj_1", "kitchen.vercel.app", visitor=_client(lambda _r: answer)
         )
     assert calls == ["/v1/projects/prj_1/pause"]
+
+
+def _raising(times: int) -> Callable[[httpx.Request], httpx.Response]:
+    failures = iter(range(times))
+
+    def visit(request: httpx.Request) -> httpx.Response:
+        if next(failures, None) is not None:
+            raise httpx.ConnectTimeout("timed out", request=request)
+        return LOGIN
+
+    return visit
+
+
+def test_a_dropped_connection_is_tried_again(deploy, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
+    vercel = _client(lambda request: pytest.fail(f"unexpected {request.url.path}"))
+    deploy.refuse_strangers(
+        vercel, "prj_1", "kitchen.vercel.app", visitor=_client(_raising(2))
+    )
+
+
+def test_a_site_that_cannot_be_checked_is_paused(deploy, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
+    calls: list[str] = []
+
+    def vercel(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200)
+
+    with pytest.raises(deploy.DeployError, match="paused"):
+        deploy.refuse_strangers(
+            _client(vercel), "prj_1", "kitchen.vercel.app", visitor=_client(_raising(10_000))
+        )
+    assert calls == ["/v1/projects/prj_1/pause"]
+
+
+def test_a_failed_pause_says_so(deploy, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
+    with pytest.raises(deploy.DeployError, match="could NOT be paused"):
+        deploy.refuse_strangers(
+            _client(lambda _r: httpx.Response(500)),
+            "prj_1",
+            "kitchen.vercel.app",
+            visitor=_client(lambda _r: httpx.Response(200)),
+        )
 
 
 @pytest.mark.parametrize("applied", [None, {"deploymentType": "preview"}])

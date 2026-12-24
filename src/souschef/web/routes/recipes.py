@@ -58,6 +58,7 @@ router = APIRouter()
 _MAX_TITLE = 300
 _MAX_URL = 1000
 _MAX_LINE = 500
+_MAX_NOTES = 2000
 
 
 def _field_lines(text: str) -> list[str]:
@@ -361,6 +362,7 @@ def _recipe_page(
         days=[today + timedelta(days=offset) for offset in range(PLAN_DAYS)],
         cook_servings=default_servings(recipe),
         max_servings=MAX_SERVINGS,
+        max_notes=_MAX_NOTES,
         live_cook=live_cook,
         undoable_cook_day=cooked_day,
     )
@@ -601,6 +603,25 @@ def remember_servings(
     if count is not None and 1 <= count <= MAX_SERVINGS:
         recipe.last_servings = count
     return RedirectResponse(f"/recipes/{recipe.id}", status_code=303)
+
+
+@router.post("/recipes/{recipe_id}/notes")
+def save_recipe_notes(
+    request: Request,
+    recipe_id: int,
+    notes: str = Form(""),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
+    text = notes.replace("\r\n", "\n").strip()
+    if len(text) > _MAX_NOTES:
+        return _recipe_page(
+            request, db, user, recipe, status_code=400,
+            match_error=f"Notes can be up to {_MAX_NOTES} characters. Nothing was saved.",
+        )
+    recipe.notes = text or None
+    return RedirectResponse(f"/recipes/{recipe.id}?toast=Saved", status_code=303)
 
 
 @router.post("/recipes/{recipe_id}/ignore")

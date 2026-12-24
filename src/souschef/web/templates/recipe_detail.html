@@ -43,7 +43,20 @@
     <a class="btn primary" href="/recipes/{{ recipe.id }}/cook">Cook</a>
     {{ plan_form(recipe, days, today, cook_servings) }}
     <a class="btn" href="/recipes/{{ recipe.id }}/edit">Edit</a>
+    {% if not recipe.notes %}<button type="button" class="btn" data-sheet="recipe-notes">Add a note</button>{% endif %}
   </div>
+  {% if recipe.notes %}
+    <button type="button" class="recipe-notes" data-sheet="recipe-notes" aria-label="Edit notes">{{ recipe.notes }}</button>
+  {% endif %}
+  {% call sheet('recipe-notes', 'Notes') %}
+    <form method="post" action="/recipes/{{ recipe.id }}/notes">
+      <div class="field">
+        <label for="notes">For next time</label>
+        <textarea id="notes" name="notes" rows="5" maxlength="{{ max_notes }}" placeholder="Less salt">{{ recipe.notes or '' }}</textarea>
+      </div>
+      <button class="primary block" type="submit">Save</button>
+    </form>
+  {% endcall %}
   <form class="stepper" method="post" action="/recipes/{{ recipe.id }}/servings" aria-label="Servings" data-servings="{{ max_servings }}">
     <button class="stepper-btn" type="submit" name="servings" value="{{ cook_servings - 1 }}" data-by="-1" aria-label="Fewer servings"{% if cook_servings <= 1 %} disabled{% endif %}>−</button>
     <span class="num">{{ cook_servings }}</span>

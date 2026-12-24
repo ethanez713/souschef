@@ -788,3 +788,22 @@ def test_every_answer_on_the_naming_sheet_is_saved_together(
     assert lines["a glug of plonk"].is_ignored is True
     assert lines["1 cup wibble"].ingredient is None
     assert "1 line needs naming" in signed_in.get(f"/recipes/{recipe.id}").text
+
+
+def test_a_note_for_next_time_shows_on_the_recipe_and_while_cooking(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = _saved(seeded_session, web_user.id, "Meatloaf", ["1 lb ground beef"])
+    save = f"/recipes/{recipe.id}/notes"
+    assert "Add a note" in signed_in.get(f"/recipes/{recipe.id}").text
+
+    signed_in.post(save, data={"notes": " Less salt <next> time\r\n10 min longer "})
+    kept = "Less salt &lt;next&gt; time\n10 min longer"
+    assert kept in signed_in.get(f"/recipes/{recipe.id}").text
+    assert kept in signed_in.get(f"/recipes/{recipe.id}/cook").text
+
+    assert signed_in.post(save, data={"notes": "x" * 2001}).status_code == 400
+    assert kept in signed_in.get(f"/recipes/{recipe.id}").text
+
+    signed_in.post(save, data={"notes": "  "})
+    assert "Add a note" in signed_in.get(f"/recipes/{recipe.id}").text

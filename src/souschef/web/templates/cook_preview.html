@@ -16,6 +16,8 @@
     <span class="stepper-label">servings</span>
   </div>
 
+  {% if recipe.notes %}<p class="recipe-notes">{{ recipe.notes }}</p>{% endif %}
+
   {% if error %}
     <div class="notice bad spaced">{{ error }}</div>
   {% endif %}

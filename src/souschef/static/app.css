@@ -407,6 +407,11 @@ code { background: var(--ink-wash); padding: 1px 5px; border-radius: var(--r-xs)
 ol.method { margin: var(--sp-2) 0 0; padding-left: 1.5em; }
 ol.method li { margin: 0 0 var(--sp-4); padding-left: var(--sp-2); max-width: var(--prose-max); }
 ol.method li:last-child { margin-bottom: 0; }
+.recipe-notes {
+  display: block; width: 100%; min-height: 44px; margin: var(--sp-3) 0 0; padding: var(--sp-3);
+  background: var(--surface-accent-soft); color: inherit; border: 0; border-radius: var(--r-control);
+  font-weight: 400; text-align: left; white-space: pre-line;
+}
 .stepper { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0; }
 .stepper .num {
   min-width: 2.5rem; text-align: center;

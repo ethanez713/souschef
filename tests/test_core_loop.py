@@ -520,6 +520,37 @@ def test_a_hand_added_row_with_the_same_label_stays_manual(
     assert rows[0].purchase_qty == 2
 
 
+def test_a_typed_amount_survives_a_recipe_needing_the_same_food(
+    seeded_session: Session, owner: int
+) -> None:
+    beef = ing(seeded_session, "ground beef")
+    _counted(seeded_session, owner, beef)
+    today, end = _week()
+    listing = build_shopping_list(seeded_session, owner, covers_from=today, covers_to=end)
+    typed = add_manual_item(seeded_session, listing, "ground beef", amount=3, unit="lb")
+    bought = (typed.purchase_qty, typed.purchase_unit)
+    recipe = _recipe(seeded_session, owner, "Chili", [("200 g ground beef", beef, False)])
+    _plan(seeded_session, owner, recipe, today)
+
+    rebuilt = build_shopping_list(seeded_session, owner, covers_from=today, covers_to=end)
+    [row] = [item for item in rebuilt.items if item.ingredient_id == beef.id]
+    assert (row.purchase_qty, row.purchase_unit) == bought
+
+
+def test_a_skipped_row_added_again_forgets_the_old_typed_amount(
+    seeded_session: Session, owner: int
+) -> None:
+    today, end = _week()
+    listing = build_shopping_list(seeded_session, owner, covers_from=today, covers_to=end)
+    row = add_manual_item(seeded_session, listing, "paper towels", amount=9, unit="count")
+    row.is_skipped = True
+
+    again = add_manual_item(seeded_session, listing, "paper towels")
+    assert again.id == row.id
+    assert again.purchase_qty != 9
+    assert again.amount_edited is False
+
+
 def test_a_matched_line_drops_its_unnamed_row_even_when_ticked(
     seeded_session: Session, owner: int
 ) -> None:

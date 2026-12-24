@@ -802,6 +802,7 @@ def add_manual_item(
         revived.purchase_unit = purchase_unit
         revived.purchase_note = purchase_note
         revived.source = ItemSource.MANUAL
+        revived.amount_edited = amount is not None
         revived.driven_by = "added by you"
         revived.aisle = aisle
         revived.is_checked = False
@@ -818,6 +819,7 @@ def add_manual_item(
         purchase_qty=purchase_qty,
         purchase_unit=purchase_unit,
         purchase_note=purchase_note,
+        amount_edited=amount is not None,
         source=ItemSource.MANUAL,
         driven_by="added by you",
         aisle=aisle,

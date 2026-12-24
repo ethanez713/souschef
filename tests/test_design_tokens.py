@@ -112,3 +112,9 @@ def test_app_type_scale_stays_readable() -> None:
     assert declared["--fs-body"] == 16
     assert declared, "app.css declares no --fs-* sizes"
     assert all(size >= 13 for size in declared.values()), declared
+
+
+def test_hidden_wins_over_any_class_that_sets_display() -> None:
+    """`.notice` is a flex box, so without this rule a hidden notice is on screen."""
+    css = (STATIC / "app.css").read_text(encoding="utf-8")
+    assert "[hidden] { display: none !important; }" in css

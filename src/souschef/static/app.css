@@ -19,6 +19,8 @@
 html { -webkit-text-size-adjust: 100%; }
 body { padding-bottom: calc(var(--tabbar-h) + var(--sp-2)); min-height: 100vh; min-height: 100dvh; }
 body:has(.sticky-bar) { padding-bottom: calc(var(--tabbar-h) + var(--sticky-h) + var(--sp-2)); }
+/* Any class that sets display would otherwise show what hidden hides. */
+[hidden] { display: none !important; }
 svg.icon { flex: none; vertical-align: -0.15em; }
 
 /* ---------- chrome ---------- */
@@ -101,7 +103,6 @@ h3 { font-size: var(--fs-title-3); line-height: var(--lh-title-3); letter-spacin
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
   margin: var(--sp-3) 0 0;
 }
-.install-nudge[hidden] { display: none; }
 main[data-offline] .page-head,
 main[data-offline] .list-row,
 main[data-offline] .list-row-trail { flex-wrap: wrap; }
@@ -319,7 +320,6 @@ dialog.sheet.sheet-stay[open] {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2);
   margin: var(--sp-2) 0 var(--sp-3);
 }
-.add-package[hidden] { display: none; }
 
 .entry { padding-top: var(--sp-2); }
 .entry + .entry { border-top: 1px solid var(--border-subtle); margin-top: var(--sp-2); }
@@ -568,7 +568,6 @@ button.plan-handle:focus-visible { box-shadow: var(--ring-focus); }
 }
 .sheet-body .dayadd { margin-top: var(--sp-3); }
 .dayadd-filter { margin: 0 0 var(--sp-3); }
-.dayadd [hidden] { display: none; }
 .dayadd-note { margin-bottom: var(--sp-3); }
 .dayadd-chips { display: flex; gap: var(--sp-2); }
 .dayadd-chips button { flex: 1; min-height: 48px; border-radius: var(--r-full); }

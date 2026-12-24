@@ -80,7 +80,7 @@ async function listWhenUnreachable(request) {
   return haveList ? Response.redirect('/shopping', 302) : response;
 }
 
-// Pages link assets as app.css?v=<mtime>. Fetch first so a new version is never
+// Pages link assets as app.css?v=<version>. Fetch first so a new version is never
 // shadowed, keep each response, and offline fall back to any cached version.
 // Modules (list-page.js and its imports) carry no ?v and the server sends no Cache-Control,
 // so the browser's HTTP cache would hand back a heuristically fresh old copy: revalidate.

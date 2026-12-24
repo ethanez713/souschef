@@ -319,6 +319,7 @@ def save_imported_recipe(
     if existing is None:
         session.add(recipe)
     else:
+        recipe.is_archived = False
         # Re-import replaces the ingredient lines wholesale.
         recipe.ingredients.clear()
     session.flush()

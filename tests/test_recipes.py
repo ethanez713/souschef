@@ -962,3 +962,35 @@ def test_unmatched_fixture_leaves_at_most_four_lines_needing_naming(
         assert text not in shop.text
     for line in needs:
         assert line.raw_text in shop.text
+
+
+@pytest.mark.parametrize(
+    ("line", "quantity", "unit", "name"),
+    [
+        ("2 T butter", 2, "tbsp", "butter"),
+        ("1½ T. sugar", 1.5, "tbsp", "sugar"),
+        ("1/2 t vanilla", 0.5, "tsp", "vanilla"),
+        ("2T soy sauce", 2, "tbsp", "soy sauce"),
+    ],
+)
+def test_a_lone_t_is_a_spoon(line: str, quantity: float, unit: str, name: str) -> None:
+    parsed = parse_line(line)
+    assert (parsed.quantity, parsed.unit, parsed.name) == (quantity, unit, name)
+    assert parsed.raw_text == line
+
+
+def test_a_t_bone_is_not_a_spoon() -> None:
+    assert parse_line("2 T-bone steaks").unit != "tbsp"
+
+
+def test_importing_an_archived_recipe_again_brings_it_back(
+    seeded_session: Session, owner: int
+) -> None:
+    raw = RawRecipe(
+        title="Soup", ingredients=["1 egg"], source_url="https://example.com/soup", servings=2
+    )
+    saved = save_imported_recipe(seeded_session, owner, raw, source=RecipeSource.URL)
+    saved.is_archived = True
+    again = save_imported_recipe(seeded_session, owner, raw, source=RecipeSource.URL)
+    assert again.id == saved.id
+    assert again.is_archived is False

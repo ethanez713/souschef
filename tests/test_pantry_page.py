@@ -220,7 +220,7 @@ def test_section_order_stays_put_after_a_check(
     assert posted.status_code == 303
     fragment = signed_in.get(posted.headers["location"], headers={"HX-Request": "true"}).text
     assert _headers(fragment) == order
-    assert "Scan receipt" not in fragment
+    assert "<html" not in fragment
     check = _form(fragment, f"/pantry/{eggs.id}/check")
     assert "/discard" not in check
     for item in (eggs, peas, beans, carrot):
@@ -238,7 +238,7 @@ def test_htmx_search_keeps_the_item_sheet(
     fragment = signed_in.get(
         "/pantry", params={"q": "chicken"}, headers={"HX-Request": "true"}
     ).text
-    assert "Scan receipt" not in fragment
+    assert "<html" not in fragment
     assert f'data-sheet="pantry-{thigh.id}"' in fragment
     assert f'id="pantry-{thigh.id}"' in fragment
     assert 'name="q" value="chicken"' in fragment

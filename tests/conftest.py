@@ -32,9 +32,13 @@ def _isolate_settings(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None
     """Point the app at a throwaway data dir before anything imports settings."""
     data_dir = tmp_path_factory.mktemp("souschef-data")
     os.environ["SOUSCHEF_DATA_DIR"] = str(data_dir)
+    os.environ["SOUSCHEF_CONFIG_DIR"] = str(tmp_path_factory.mktemp("souschef-config"))
     os.environ["SOUSCHEF_NO_EXTERNAL"] = "true"
     os.environ["SOUSCHEF_SECRET_KEY"] = "0" * 64
     os.environ["SOUSCHEF_DATABASE_URL"] = _throwaway_database_url()
+
+    for name in ("SOUSCHEF_TIMEZONE", "SOUSCHEF_ALLOWED_HOSTS"):
+        os.environ.pop(name, None)
 
     from souschef.config import get_settings
 

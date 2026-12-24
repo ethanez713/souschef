@@ -384,7 +384,9 @@ def _step_from_shopping(shop_html: str) -> str | None:
     if counted is None:
         return None
     to_get = int(counted.group(1))
-    audit = re.search(r"Check first \((\d+)\)", shop_html)
+    audit = re.search(
+        r'<span>Check first</span><span class="group-side"><span class="count">(\d+)', shop_html
+    )
     if audit and to_get:
         n = int(audit.group(1))
         noun = "level" if n == 1 else "levels"

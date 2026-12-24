@@ -14,7 +14,7 @@ def _flatten(routes, prefix: str = ""):
         included = getattr(route, "original_router", None)
         if included is not None:
             yield from _flatten(included.routes, prefix + (route.include_context.prefix or ""))
-        elif getattr(route, "methods", None) and not route.path.startswith("/_"):
+        elif getattr(route, "methods", None):
             for method in route.methods:
                 yield f"{method} {prefix}{route.path}"
 

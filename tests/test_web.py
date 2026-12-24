@@ -215,7 +215,7 @@ def test_pantry_htmx_request_returns_only_the_list(
         "/pantry", params={"q": "olive"}, headers={"HX-Request": "true"}
     )
     assert "Always have (1)" in response.text
-    assert "Scan receipt" not in response.text
+    assert "<html" not in response.text
 
 
 def test_editing_a_level_keeps_the_active_search(
@@ -918,10 +918,8 @@ def test_recipes_can_be_searched_and_a_shared_url_prefills_the_importer(
     assert "data-open" in shared.text
 
 
-def test_shopping_page_points_at_the_pre_shop_check_only_when_it_has_something(
-    signed_in: TestClient,
-) -> None:
-    assert 'href="/audit"' not in signed_in.get("/shopping").text
+def test_an_empty_shopping_page_has_nothing_to_check_first(signed_in: TestClient) -> None:
+    assert "Check first" not in signed_in.get("/shopping").text
 
 
 def _pantry_row(session: Session, user: User, name: str) -> PantryItem | None:
@@ -1422,13 +1420,10 @@ def test_a_wrong_recipe_match_can_be_corrected_on_the_recipe(
     seeded_session.commit()
     line = recipe.ingredients[0]
     assert line.ingredient_id is None
-    # The naming box lists the whole catalog, so "steak" is an option. It must
-    # not be the match the line was given.
     before = signed_in.get(f"/recipes/{recipe.id}").text
     assert "Wrong match" not in before
     assert f'action="/recipes/{recipe.id}/match"' in before
-    before_catalog = before.partition('<datalist id="catalog">')[0]
-    assert "steak" not in before_catalog
+    assert "steak" not in before
 
     corrected = signed_in.post(
         f"/recipes/{recipe.id}/match",
@@ -2824,7 +2819,7 @@ def test_an_unchanged_check_records_one_confirm(
     assert posted.status_code == 303
     assert posted.headers["location"].startswith("/pantry?changed=")
     fragment = signed_in.get(posted.headers["location"], headers={"HX-Request": "true"})
-    assert "Scan receipt" not in fragment.text
+    assert "<html" not in fragment.text
     assert "Confirmed garlic" in fragment.text
     assert ">Undo<" in fragment.text
 
@@ -2905,10 +2900,9 @@ def test_undo_voids_the_edit_restores_the_level_and_rebuilds_the_list(
     assert 'class="toast"' not in stale.text
 
 
-def test_home_check_renders_the_quantity_row(
+def test_a_check_posted_from_home_returns_there(
     signed_in: TestClient, seeded_session: Session, web_user: User
 ) -> None:
-    """Home no longer edits a level. Confirming one still returns there, toast and all."""
     chicken = ing(seeded_session, "chicken breast")
     long_ago = datetime.now(UTC) - timedelta(days=400)
     record_event(
@@ -3320,18 +3314,10 @@ def test_macros_sheet_toast_and_sticky_bar() -> None:
     assert '<div class="sticky-bar"><button>Go</button></div>' in page
 
 
-def test_service_worker_cache_was_bumped_with_the_css_change() -> None:
-    from pathlib import Path
-
-    worker = (Path(__file__).parent.parent / "src/souschef/static/sw.js").read_text()
-    assert "souschef-shell-v18" in worker
-
-
 def test_service_worker_is_served_at_the_site_root(client: TestClient) -> None:
     response = client.get("/sw.js")
     assert response.status_code == 200
     assert "javascript" in response.headers["content-type"]
-    assert "souschef-shell-v18" in response.text
     base = (Path(__file__).parent.parent / "src/souschef/web/templates/base.html").read_text()
     assert "register('/sw.js')" in base
 

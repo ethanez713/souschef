@@ -51,7 +51,7 @@ def test_only_a_form_from_this_app_changes_anything(
 
 
 def test_a_failing_health_check_keeps_the_database_error_in_the_log(
-    signed_in: TestClient, caplog: pytest.LogCaptureFixture
+    signed_in: TestClient, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from souschef.db import get_db
     from souschef.web.app import app
@@ -60,11 +60,8 @@ def test_a_failing_health_check_keeps_the_database_error_in_the_log(
         def execute(self, *_args: object) -> None:
             raise RuntimeError("could not connect to db.internal.test")
 
-    app.dependency_overrides[get_db] = Unreachable
-    try:
-        response = signed_in.get("/healthz")
-    finally:
-        del app.dependency_overrides[get_db]
+    monkeypatch.setitem(app.dependency_overrides, get_db, Unreachable)
+    response = signed_in.get("/healthz")
     assert response.status_code == 503
     assert "db.internal.test" not in response.text
     assert "db.internal.test" in caplog.text

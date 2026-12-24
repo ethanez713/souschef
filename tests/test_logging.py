@@ -173,23 +173,24 @@ def test_warnings_during_a_request_share_its_id(
 
 
 def test_unhandled_errors_are_logged_with_a_traceback(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    client: TestClient, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A 500 on a remote box must leave a traceback behind, not just a blank page."""
+    from souschef.db import get_db
     from souschef.web.app import app
 
-    @app.get("/_boom_test")
-    def _boom() -> None:
+    def broken_database() -> None:
         raise RuntimeError("intentional test failure")
 
     boom_client = TestClient(
         app, base_url="http://127.0.0.1", raise_server_exceptions=False
     )
+    monkeypatch.setitem(app.dependency_overrides, get_db, broken_database)
     with caplog.at_level(logging.ERROR, logger="souschef.web"):
-        assert boom_client.get("/_boom_test").status_code == 500
+        assert boom_client.get("/pantry").status_code == 500
 
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert any("_boom_test failed" in r.getMessage() for r in errors)
+    assert any("GET /pantry failed" in r.getMessage() for r in errors)
     assert any(r.exc_info for r in errors), "traceback was not captured"
     assert "intentional test failure" in caplog.text
 

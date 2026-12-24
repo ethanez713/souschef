@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
@@ -750,10 +751,9 @@ def share_target(
     Shared text often contains a URL plus commentary, so the URL is pulled out
     of whichever field carried it.
     """
-    import re
-
-    candidate = url or text or title
-    found = re.search(r"https?://\S+", candidate or "")
+    found = re.search(r"https?://\S+", url or text or title)
     if not found:
         return RedirectResponse("/recipes", status_code=303)
-    return RedirectResponse(f"/recipes?import_url={found.group()}", status_code=303)
+    return RedirectResponse(
+        f"/recipes?import_url={quote(found.group(), safe='')}", status_code=303
+    )

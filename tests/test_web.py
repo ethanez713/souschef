@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, date, datetime, timedelta
-from html import unescape
+from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -795,12 +795,17 @@ def test_top_level_pages_have_distinct_titles(signed_in: TestClient) -> None:
     assert len(set(titles)) == len(TOP_LEVEL_PAGES)
 
 
-def test_share_target_extracts_a_url_from_shared_text(signed_in: TestClient) -> None:
-    response = signed_in.get(
-        "/share", params={"text": "Look at this https://cooking.nytimes.com/recipes/123 yum"}
-    )
+@pytest.mark.parametrize(
+    "shared",
+    ["https://cooking.nytimes.com/recipes/123", "https://example.com/r?id=5&lang=en#steps"],
+)
+def test_share_target_prefills_the_importer_with_the_whole_url(
+    signed_in: TestClient, shared: str
+) -> None:
+    response = signed_in.get("/share", params={"text": f"Look at this {shared} yum"})
     assert response.status_code == 303
-    assert "cooking.nytimes.com/recipes/123" in response.headers["location"]
+    page = signed_in.get(response.headers["location"]).text
+    assert f'name="url" type="url" value="{escape(shared)}"' in page
 
 
 def test_share_target_without_a_url_falls_back(signed_in: TestClient) -> None:

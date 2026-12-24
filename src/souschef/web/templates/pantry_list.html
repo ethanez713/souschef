@@ -4,6 +4,16 @@
 {% if change %}{{ toast(change.message, '/pantry/undo/' ~ change.event_id, q=query, hx_inner='#pantry-list', undo_fields=change.fields) }}{% elif note %}{{ toast(note) }}{% endif %}
 {% if level_error %}
   <div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ level_error }}</div></div>
+  {% if level_sure %}
+    {% set check_url = '/pantry/' ~ level_sure.id ~ '/check' %}
+    <form class="actions" method="post" action="{{ check_url }}" hx-post="{{ check_url }}" hx-target="#pantry-list" hx-swap="innerHTML">
+      <input type="hidden" name="q" value="{{ query }}">
+      <input type="hidden" name="quantity" value="{{ level_sure.quantity }}">
+      <input type="hidden" name="unit" value="{{ level_sure.unit }}">
+      {% for packed in level_sure.also %}<input type="hidden" name="also" value="{{ packed }}">{% endfor %}
+      <button type="submit" name="sure" value="1">Yes, save it</button>
+    </form>
+  {% endif %}
 {% endif %}
 {# One unit column width for the whole list keeps the boxes aligned; capped so a long noun ellipsizes. #}
 {% set widest = namespace(chars=2) %}

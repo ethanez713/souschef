@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from souschef.config import local_today
 from souschef.core.inventory import (
     confirm_level,
+    is_unlikely_amount,
     live_events,
     physical_of,
     set_level,
@@ -53,7 +54,7 @@ from souschef.planning.shopping import (
     stockable,
 )
 from souschef.web import auth
-from souschef.web.common import horizon, sync_shopping
+from souschef.web.common import horizon, is_htmx, sync_shopping
 from souschef.web.forms import add_form_units, kitchen_unit_message
 from souschef.web.templating import (
     page_generated_at,
@@ -62,6 +63,7 @@ from souschef.web.templating import (
     stock_amount,
     viewer_units,
 )
+from souschef.web.toasts import unlikely_amount_question
 
 router = APIRouter()
 
@@ -488,6 +490,7 @@ def _render_shopping(
     name_error: str = "",
     name_for: int = 0,
     check_error: str = "",
+    check_sure: bool = False,
     check_for: int = 0,
     check_amount: str = "",
     check_unit: str = "",
@@ -526,10 +529,11 @@ def _render_shopping(
         db, add_name, add_unit, user.unit_system or "us"
     )
 
+    # htmx 2 does not swap a 4xx, so a refused form would look like a dead button.
     return render(
         request,
         "shopping.html",
-        status_code=status_code,
+        status_code=200 if is_htmx(request) else status_code,
         shopping_list=active,
         items=visible,
         by_aisle=by_aisle,
@@ -540,6 +544,7 @@ def _render_shopping(
         pending_stock=counts.in_basket,
         check_rows=check_rows,
         check_error=check_error,
+        check_sure=check_sure,
         check_for=check_for,
         check_amount=check_amount,
         check_unit=check_unit,
@@ -785,12 +790,15 @@ def _check_amount_error(
     message: str,
     amount: str,
     unit: str,
+    *,
+    ask: bool = False,
 ) -> HTMLResponse:
     return _render_shopping(
         request,
         db,
         user,
         check_error=message,
+        check_sure=ask,
         check_for=ingredient_id,
         check_amount=amount,
         check_unit=unit,
@@ -875,6 +883,7 @@ def amount_check(
     ingredient_id: int,
     amount: str = Form(""),
     unit: str = Form(""),
+    sure: bool = Form(False),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
@@ -901,6 +910,12 @@ def amount_check(
     except (UnitConversionError, ValueError) as exc:
         db.rollback()
         return _check_amount_error(request, db, user, ingredient_id, str(exc), amount, unit)
+    if not sure and is_unlikely_amount(row.ingredient, event.resulting_quantity):
+        question = unlikely_amount_question(user, row.ingredient, event.resulting_quantity)
+        db.rollback()
+        return _check_amount_error(
+            request, db, user, ingredient_id, question, amount, unit, ask=True
+        )
     sync_shopping(db, user.id)
     return _shop_redirect(amount_set=str(event.id))
 

@@ -73,3 +73,8 @@ def change_toast(db: Session, user: User, event_id: int) -> dict | None:
     else:
         return None
     return {"message": message, "event_id": event.id}
+
+
+def unlikely_amount_question(user: User, ingredient: CanonicalIngredient, quantity: float) -> str:
+    amount = stock_amount(quantity, ingredient, *viewer_units(user))
+    return f"{ingredient.name.capitalize()}: {amount}. Is that right?"

@@ -23,6 +23,7 @@
     <form method="post" action="/pantry/add" data-add-form data-unit-system="{{ user.unit_system or 'us' }}">
       <input type="hidden" name="q" value="{{ query }}">
       {% if add_error %}<div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ add_error }}</div></div>{% endif %}
+      {% if add_sure %}<button class="block" type="submit" name="sure" value="1">Yes, add it</button>{% endif %}
       {{ picker('name', 'Ingredient', 'ingredient', add_name or '', submit='name') }}
       <div class="controls">
         <div class="field">

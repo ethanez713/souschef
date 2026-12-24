@@ -16,6 +16,7 @@ from souschef.core.inventory import (
     confirm_level,
     discard_item,
     get_or_create_item,
+    is_unlikely_amount,
     pantry_view,
     physical_of,
     record_event,
@@ -49,7 +50,7 @@ from souschef.web.common import is_htmx, on_hand, sync_shopping
 from souschef.web.forms import add_form_units, adhoc_units, kitchen_unit_message, safe_next
 from souschef.web.routes.home import render_home
 from souschef.web.templating import page_generated_at, render, stock_amount, viewer_units
-from souschef.web.toasts import change_toast
+from souschef.web.toasts import change_toast, unlikely_amount_question
 
 router = APIRouter()
 
@@ -237,7 +238,9 @@ def _pantry_page(
     package_word: str = "",
     package_qty: str = "",
     package_unit: str = "",
+    add_sure: bool = False,
     level_error: str = "",
+    level_sure: dict[str, object] | None = None,
     changed: str = "",
     floor: int = 0,
     cleared: int = 0,
@@ -276,7 +279,9 @@ def _pantry_page(
         package_unit=package_unit,
         unit_choices=unit_choices,
         package_caption=package_caption,
+        add_sure=add_sure,
         level_error=level_error,
+        level_sure=level_sure,
         change=_stock_changes(db, user, changed),
         note=_pantry_note(
             db, user, floor=floor, cleared=cleared, staple=staple, moved=moved
@@ -379,6 +384,7 @@ def check_item(
     q: str = Form(""),
     next_path: str = Form("", alias="next"),
     also: list[str] = Form([]),
+    sure: bool = Form(False),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
@@ -396,6 +402,22 @@ def check_item(
         except (UnitConversionError, ValueError) as exc:
             db.rollback()
             return _check_error(request, db, user, q, next_path, f"{ingredient.name}: {exc}")
+        saved = events[-1]
+        if (
+            not sure
+            and saved.reason == EventReason.MANUAL
+            and is_unlikely_amount(ingredient, saved.resulting_quantity)
+        ):
+            question = unlikely_amount_question(user, ingredient, saved.resulting_quantity)
+            db.rollback()
+            return _pantry_page(
+                request, db, user, q,
+                level_error=question,
+                level_sure={
+                    "id": ingredient_id, "quantity": quantity, "unit": unit, "also": also,
+                },
+                status_code=200 if is_htmx(request) else 400,
+            )
     sync_shopping(db, user.id)
     changed = ",".join(str(event.id) for event in events)
     target = _with_param(_after_pantry_edit(q, next_path), "changed", changed)
@@ -569,6 +591,7 @@ def add_to_pantry(
     package_qty: str = Form(""),
     package_unit: str = Form(""),
     again: str = Form(""),
+    sure: bool = Form(False),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
@@ -583,6 +606,7 @@ def add_to_pantry(
         message: str = "",
         *,
         word: str = "",
+        ask: bool = False,
     ) -> HTMLResponse:
         return _pantry_page(
             request,
@@ -597,6 +621,7 @@ def add_to_pantry(
             package_word=word,
             package_qty=package_qty,
             package_unit=package_unit,
+            add_sure=ask,
             status_code=400,
         )
 
@@ -665,6 +690,10 @@ def add_to_pantry(
         if pack:
             return show(str(exc), word=pack)
         return show(kitchen_unit_message(exc, unit))
+    if not sure and is_unlikely_amount(ingredient, event.delta):
+        question = unlikely_amount_question(user, ingredient, event.delta)
+        db.rollback()
+        return show(question, ask=True)
     sync_shopping(db, user.id)
     target = _pantry_url(q)
     if again:

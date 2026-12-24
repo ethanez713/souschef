@@ -141,6 +141,7 @@
         </div>
       </div>
       <button class="block" type="submit">Set amount</button>
+      {% if check_sure and check_for == ingredient.id %}<button class="block" type="submit" name="sure" value="1">Yes, set it</button>{% endif %}
     </form>
   </div>
 {% endcall %}

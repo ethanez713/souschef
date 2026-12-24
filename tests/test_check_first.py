@@ -254,3 +254,27 @@ def test_a_guess_is_asked_about_once_the_answer_is_old(
     seeded_session.commit()
 
     assert f'action="/shopping/check/{rice.id}/' in signed_in.get("/shopping").text
+
+
+def test_a_refused_amount_says_why_on_the_page(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken thigh")
+    _plan(
+        seeded_session, web_user, "Thighs", ["200 g chicken thigh"],
+        "https://example.com/check-refused",
+    )
+    amount = f"/shopping/check/{chicken.id}/amount"
+    tapped = {"HX-Request": "true"}
+
+    negative = signed_in.post(amount, data={"amount": "-1", "unit": "lb"}, headers=tapped)
+    assert negative.status_code == 200
+    assert "Amount has to be zero or more." in negative.text
+    assert signed_in.post(amount, data={"amount": "-1", "unit": "lb"}).status_code == 400
+
+    typed = {"amount": "5000", "unit": "lb"}
+    unlikely = signed_in.post(amount, data=typed, headers=tapped)
+    assert "Is that right?" in unlikely.text
+    assert "Yes, set it" in unlikely.text
+    assert _events(seeded_session, web_user.id, chicken.id) == []
+    assert signed_in.post(amount, data={**typed, "sure": "1"}).status_code == 303

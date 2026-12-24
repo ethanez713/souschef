@@ -90,6 +90,15 @@ def save_package_size(
     return ingredient
 
 
+def is_unlikely_amount(ingredient: CanonicalIngredient, quantity: float) -> bool:
+    """More than a home would have, in base units: usually grams typed into a box of pounds."""
+    counted = ingredient.base_unit == "count"
+    if ingredient.package_qty and ingredient.package_unit:
+        package = to_base(ingredient.package_qty, ingredient.package_unit, physical_of(ingredient))
+        return quantity > 12 * package and quantity > (60 if counted else 5_000)
+    return quantity > (200 if counted else 20_000)
+
+
 def live_events(user_id: int) -> Select[tuple[InventoryEvent]]:
     """Every ledger read goes through here, so a voided event is never counted."""
     return select(InventoryEvent).where(

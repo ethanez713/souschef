@@ -183,7 +183,7 @@ def parse_line(text: str) -> ParsedIngredient:
 
     try:
         parsed = parse_ingredient(_spell_out_spoons(raw))
-    except Exception:  # noqa: BLE001 - any parser failure degrades to manual review
+    except Exception:  # any parser failure degrades to manual review
         return ParsedIngredient(
             raw_text=raw, name=raw, quantity=None, unit=None, preparation=None,
             is_optional=vague, quantity_is_vague=True, parse_confidence=0.0,

@@ -15,7 +15,7 @@ from souschef.config import Settings, ensure_local_secrets
 
 
 @pytest.fixture
-def install(tmp_path, monkeypatch) -> Iterator[Settings]:  # noqa: ANN001
+def install(tmp_path, monkeypatch) -> Iterator[Settings]:
     """A throwaway install with nothing supplied by the environment."""
     monkeypatch.setenv("SOUSCHEF_DATABASE_URL", "")
     monkeypatch.setenv("SOUSCHEF_DATA_DIR", str(tmp_path / "data"))
@@ -147,7 +147,7 @@ def test_restore_refuses_an_unknown_snapshot(install: Settings) -> None:
     assert _read_note(install) == "before"
 
 
-def test_serve_refuses_a_non_loopback_host(monkeypatch, capsys) -> None:  # noqa: ANN001
+def test_serve_refuses_a_non_loopback_host(monkeypatch, capsys) -> None:
     import uvicorn
 
     from souschef.cli import main
@@ -161,7 +161,7 @@ def test_serve_refuses_a_non_loopback_host(monkeypatch, capsys) -> None:  # noqa
     assert "there is no sign-in, reach it from other devices via `tailscale serve`" in err
 
 
-def test_serve_on_loopback_starts(monkeypatch) -> None:  # noqa: ANN001
+def test_serve_on_loopback_starts(monkeypatch) -> None:
     import uvicorn
 
     from souschef.cli import main

@@ -21,7 +21,7 @@ from souschef.core.inventory import (
     pantry_view,
     record_event,
 )
-from souschef.core.recipes import save_imported_recipe
+from souschef.core.recipes import is_ignorable, save_imported_recipe
 from souschef.ingest.recipes.jsonld import RawRecipe
 from souschef.models import (
     CanonicalIngredient,
@@ -48,7 +48,7 @@ from souschef.planning.shopping import (
     to_purchase_quantity,
     unnamed_recipe_lines,
 )
-from souschef.planning.suggest import Surface, is_ignorable, score_recipe
+from souschef.planning.suggest import Surface, score_recipe
 
 
 def ing(session: Session, name: str) -> CanonicalIngredient:
@@ -1304,7 +1304,7 @@ def test_unnamed_required_lines_count_toward_readiness(
     pantry = _pantry(seeded_session, owner)
     stocked = ("200 g spaghetti", pasta, False)
 
-    def surface(title: str, *unmatched: str):  # noqa: ANN202
+    def surface(title: str, *unmatched: str):
         lines = [stocked, *((text, None, False) for text in unmatched)]
         recipe = _recipe(seeded_session, owner, title, lines)
         return score_recipe(seeded_session, recipe, pantry).surface

@@ -14,12 +14,8 @@ from souschef.db import get_db
 from souschef.models import CanonicalIngredient, StoredCredential, User
 from souschef.models.settings import CredentialKind
 from souschef.web import auth
-from souschef.web.common import (
-    THEME_COOKIE,
-    THEMES,
-    _render,
-    _sync_shopping,
-)
+from souschef.web.common import sync_shopping
+from souschef.web.templating import THEME_COOKIE, THEMES, render
 
 router = APIRouter()
 
@@ -47,7 +43,7 @@ def _settings_page(
         .order_by(CanonicalIngredient.name)
     ).all()
 
-    return _render(
+    return render(
         request,
         "settings.html",
         status_code=status_code,
@@ -116,7 +112,7 @@ def add_staple(
     ingredient = find_ingredient(db, clean) or create_ingredient(db, clean)
     ingredient.is_staple = True
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse("/settings", status_code=303)
 
 
@@ -131,13 +127,13 @@ def clear_staple(
         raise HTTPException(status_code=404, detail="No such ingredient")
     ingredient.is_staple = False
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse("/settings", status_code=303)
 
 
 @router.get("/settings/{rest:path}")
 def settings_form_get(
-    rest: str,  # noqa: ARG001
+    rest: str,
     _user: User = Depends(auth.current_user),
 ) -> RedirectResponse:
     """A refresh of a settings form lands back on the page."""

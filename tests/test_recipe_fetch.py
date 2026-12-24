@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from souschef.config import get_settings
 from souschef.core.crypto import encrypt
 from souschef.ingest.recipes import importers
-from souschef.ingest.recipes.importers import ImportError_, fetch_html, import_from_url
+from souschef.ingest.recipes.importers import RecipeImportError, fetch_html, import_from_url
 from souschef.models import StoredCredential
 from souschef.models.settings import CredentialKind
 
@@ -101,7 +101,7 @@ def test_a_page_cannot_redirect_the_import_into_the_private_network(
     site: Site, inside: str
 ) -> None:
     seen = site(_redirect(typed=inside))
-    with pytest.raises(ImportError_, match="private address"):
+    with pytest.raises(RecipeImportError, match="private address"):
         fetch_html("https://example.com/typed")
     assert [request.url.host for request in seen] == ["example.com"]
 
@@ -117,7 +117,7 @@ def test_private_addresses_are_recognised(host: str, private: bool) -> None:
 def test_an_oversized_page_is_abandoned(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(importers, "MAX_PAGE_BYTES", 100)
     site(lambda _request: httpx.Response(200, text="x" * 101))
-    with pytest.raises(ImportError_, match="too large"):
+    with pytest.raises(RecipeImportError, match="too large"):
         fetch_html("https://example.com/big")
 
 
@@ -130,7 +130,7 @@ def test_an_oversized_page_is_abandoned(site: Site, monkeypatch: pytest.MonkeyPa
 )
 def test_a_refusal_blames_the_cookie_only_for_nyt(site: Site, url: str, blamed: str) -> None:
     site(lambda _request: httpx.Response(403))
-    with pytest.raises(ImportError_, match=blamed):
+    with pytest.raises(RecipeImportError, match=blamed):
         fetch_html(url)
 
 
@@ -147,7 +147,7 @@ def test_a_blocked_import_offers_the_paste_box(signed_in: TestClient, site: Site
 
 def test_rate_limiting_says_so(site: Site) -> None:
     site(lambda _request: httpx.Response(429))
-    with pytest.raises(ImportError_, match="rate-limiting"):
+    with pytest.raises(RecipeImportError, match="rate-limiting"):
         fetch_html("https://example.com/r")
 
 
@@ -172,7 +172,7 @@ def test_a_malformed_address_is_explained(signed_in: TestClient, site: Site, url
 
 def test_a_host_name_too_long_to_look_up_is_explained(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "no_external", False)
-    with pytest.raises(ImportError_, match="Could not reach"):
+    with pytest.raises(RecipeImportError, match="Could not reach"):
         fetch_html(f"http://{'a' * 70}.test/")
 
 
@@ -185,7 +185,7 @@ def test_absurdly_nested_markup_is_not_a_recipe(
             200, text=f'<script type="application/ld+json">{nested}</script>'
         )
     )
-    with pytest.raises(ImportError_, match="No recipe found"):
+    with pytest.raises(RecipeImportError, match="No recipe found"):
         import_from_url(session, owner, "https://example.com/deep")
 
 

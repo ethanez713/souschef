@@ -470,7 +470,7 @@ def test_an_item_is_known_only_after_something_other_than_a_cook(
     assert view.is_known
 
 
-def _recipe_and_entry(session: Session, owner: int):  # noqa: ANN202
+def _recipe_and_entry(session: Session, owner: int):
     from datetime import date
 
     from souschef.models import MealPlanEntry, MealSlot, Recipe, RecipeSource

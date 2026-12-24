@@ -218,7 +218,7 @@ def _at(day: int, hour: int = 12) -> str:
     return f"2026-09-{day:02d} {hour:02d}:00:00.000000"
 
 
-def _receipt_layout(inspector) -> dict[str, tuple]:  # noqa: ANN001
+def _receipt_layout(inspector) -> dict[str, tuple]:
     """Column names, reflected types, nullability, and index names."""
     layout = {}
     for table in ("receipt", "receipt_line"):
@@ -231,7 +231,7 @@ def _receipt_layout(inspector) -> dict[str, tuple]:  # noqa: ANN001
     return layout
 
 
-def _seed_receipt(engine) -> None:  # noqa: ANN001
+def _seed_receipt(engine) -> None:
     stamp = _at(1)
     with engine.begin() as conn:
         conn.execute(text(
@@ -263,7 +263,7 @@ def _seed_receipt(engine) -> None:  # noqa: ANN001
         ))
 
 
-def _ledger_event(engine) -> dict:  # noqa: ANN001
+def _ledger_event(engine) -> dict:
     with engine.connect() as conn:
         row = conn.execute(text(
             "SELECT * FROM inventory_event WHERE source_ref = 'receipt:1'"
@@ -271,7 +271,7 @@ def _ledger_event(engine) -> dict:  # noqa: ANN001
     return dict(row)
 
 
-def _seed_before_beliefs(engine) -> None:  # noqa: ANN001
+def _seed_before_beliefs(engine) -> None:
     stamp = _at(1)
     with engine.begin() as conn:
         conn.execute(text(
@@ -315,7 +315,7 @@ def _seed_before_beliefs(engine) -> None:  # noqa: ANN001
 
 def test_beliefs_migration_voids_phantom_purchases_and_records_old_cooks(
     tmp_path: Path, monkeypatch
-) -> None:  # noqa: ANN001
+) -> None:
     data = tmp_path / "mig"
     data.mkdir()
     monkeypatch.setenv("SOUSCHEF_DATA_DIR", str(data))

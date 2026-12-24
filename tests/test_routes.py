@@ -9,7 +9,7 @@ from souschef.web.app import app
 SNAPSHOT = Path(__file__).parent / "fixtures" / "routes.txt"
 
 
-def _flatten(routes, prefix: str = ""):  # noqa: ANN001, ANN202
+def _flatten(routes, prefix: str = ""):
     for route in routes:
         included = getattr(route, "original_router", None)
         if included is not None:

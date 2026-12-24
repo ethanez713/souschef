@@ -10,10 +10,8 @@ from sqlalchemy.orm import Session
 from souschef.config import get_settings
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient
-from souschef.web.common import (
-    STATIC_DIR,
-    log,
-)
+from souschef.web.common import log
+from souschef.web.templating import STATIC_DIR
 
 router = APIRouter()
 
@@ -80,7 +78,7 @@ def healthz(db: Session = Depends(get_db, scope="function")) -> JSONResponse:
     problems: list[str] = []
     try:
         db.execute(select(func.count()).select_from(CanonicalIngredient))
-    except Exception:  # noqa: BLE001 - reported, not raised
+    except Exception:  # reported, not raised
         log.exception("Health check: database unreachable")
         problems.append("The database is unreachable")
 

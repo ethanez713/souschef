@@ -23,7 +23,7 @@ def deploy() -> ModuleType:
     return module
 
 
-def _client(respond) -> httpx.Client:  # noqa: ANN001
+def _client(respond) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(respond), base_url="https://api.vercel.com")
 
 
@@ -39,7 +39,7 @@ LOGIN = httpx.Response(302, headers={"location": "https://vercel.com/sso-api?url
         ("/pantry", httpx.Response(302, headers={"location": "/shopping"})),
     ],
 )
-def test_an_open_site_is_paused(deploy, exposed_path, answer) -> None:  # noqa: ANN001
+def test_an_open_site_is_paused(deploy, exposed_path, answer) -> None:
     calls: list[str] = []
 
     def vercel(request: httpx.Request) -> httpx.Response:
@@ -53,7 +53,7 @@ def test_an_open_site_is_paused(deploy, exposed_path, answer) -> None:  # noqa: 
 
 
 @pytest.mark.parametrize("answer", [LOGIN, httpx.Response(401, text="Authentication Required")])
-def test_a_site_behind_the_login_stays_up(deploy, answer) -> None:  # noqa: ANN001
+def test_a_site_behind_the_login_stays_up(deploy, answer) -> None:
     def vercel(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"unexpected {request.url.path}")
 
@@ -65,7 +65,7 @@ def test_a_site_behind_the_login_stays_up(deploy, answer) -> None:  # noqa: ANN0
 NOT_PUBLISHED = httpx.Response(404, headers={"x-vercel-error": "DEPLOYMENT_NOT_FOUND"})
 
 
-def test_a_new_address_is_given_time_to_appear(deploy, monkeypatch) -> None:  # noqa: ANN001
+def test_a_new_address_is_given_time_to_appear(deploy, monkeypatch) -> None:
     monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
     answers = iter([NOT_PUBLISHED, NOT_PUBLISHED])
 
@@ -87,7 +87,7 @@ def test_a_new_address_is_given_time_to_appear(deploy, monkeypatch) -> None:  # 
     ],
 )
 def test_an_address_that_never_shows_the_login_is_paused(
-    deploy, monkeypatch, answer  # noqa: ANN001
+    deploy, monkeypatch, answer
 ) -> None:
     monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
     calls: list[str] = []
@@ -114,7 +114,7 @@ def _raising(times: int) -> Callable[[httpx.Request], httpx.Response]:
     return visit
 
 
-def test_a_dropped_connection_is_tried_again(deploy, monkeypatch) -> None:  # noqa: ANN001
+def test_a_dropped_connection_is_tried_again(deploy, monkeypatch) -> None:
     monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
     vercel = _client(lambda request: pytest.fail(f"unexpected {request.url.path}"))
     deploy.refuse_strangers(
@@ -122,7 +122,7 @@ def test_a_dropped_connection_is_tried_again(deploy, monkeypatch) -> None:  # no
     )
 
 
-def test_a_site_that_cannot_be_checked_is_paused(deploy, monkeypatch) -> None:  # noqa: ANN001
+def test_a_site_that_cannot_be_checked_is_paused(deploy, monkeypatch) -> None:
     monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
     calls: list[str] = []
 
@@ -137,7 +137,7 @@ def test_a_site_that_cannot_be_checked_is_paused(deploy, monkeypatch) -> None:  
     assert calls == ["/v1/projects/prj_1/pause"]
 
 
-def test_a_failed_pause_says_so(deploy, monkeypatch) -> None:  # noqa: ANN001
+def test_a_failed_pause_says_so(deploy, monkeypatch) -> None:
     monkeypatch.setattr(deploy, "PUBLISH_WAIT_SECONDS", 0)
     with pytest.raises(deploy.DeployError, match="could NOT be paused"):
         deploy.refuse_strangers(
@@ -150,7 +150,7 @@ def test_a_failed_pause_says_so(deploy, monkeypatch) -> None:  # noqa: ANN001
 
 @pytest.mark.parametrize("applied", [None, {"deploymentType": "preview"}])
 def test_nothing_is_uploaded_when_the_login_does_not_cover_production(
-    deploy, monkeypatch, applied  # noqa: ANN001
+    deploy, monkeypatch, applied
 ) -> None:
     monkeypatch.setattr(deploy.subprocess, "run", lambda *a, **k: pytest.fail("uploaded"))
     monkeypatch.setattr(deploy, "prepare_database", lambda *a, **k: pytest.fail("migrated"))

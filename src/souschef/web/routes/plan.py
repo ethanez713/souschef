@@ -15,24 +15,21 @@ from starlette.datastructures import FormData
 
 from souschef.db import get_db
 from souschef.models import MealPlanEntry, MealSlot, Recipe, User
+from souschef.models.recipe import MAX_SERVINGS
 from souschef.planning.next_step import readiness_chip
-from souschef.planning.suggest import Surface, by_surface, suggest
+from souschef.planning.suggest import Suggestion, Surface, by_surface, suggest
 from souschef.web import auth
 from souschef.web.common import (
-    MAX_SERVINGS,
     PAST_DAYS,
     PLAN_DAYS,
-    _cook_toast,
-    _default_servings,
-    _horizon,
-    _owned,
-    _render,
-    _safe_next,
-    _sync_shopping,
-    form_text,
-    posted_form,
-    whole_number,
+    default_servings,
+    horizon,
+    owned,
+    sync_shopping,
 )
+from souschef.web.forms import form_text, posted_form, safe_next, whole_number
+from souschef.web.templating import render
+from souschef.web.toasts import cook_toast
 
 router = APIRouter()
 
@@ -65,9 +62,9 @@ def _recipe_groups(
     ]
 
 
-def _picker_note(suggestion: object, planned: dict[int, str]) -> str:
+def _picker_note(suggestion: Suggestion, planned: dict[int, str]) -> str:
     """Chip, then the days this recipe is already on."""
-    recipe = suggestion.recipe  # type: ignore[attr-defined]
+    recipe = suggestion.recipe
     bits: list[str] = []
     chip = readiness_chip(suggestion)
     if chip != "Ready":
@@ -215,26 +212,28 @@ def plan_page(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
-    today, week_end = _horizon()
+    today, week_end = horizon()
     past_start = today - timedelta(days=PAST_DAYS)
-    entries = db.scalars(
-        select(MealPlanEntry)
-        .options(selectinload(MealPlanEntry.recipe))
-        .where(
-            MealPlanEntry.user_id == user.id,
-            MealPlanEntry.plan_date >= past_start,
-            MealPlanEntry.plan_date <= week_end,
+    entries = list(
+        db.scalars(
+            select(MealPlanEntry)
+            .options(selectinload(MealPlanEntry.recipe))
+            .where(
+                MealPlanEntry.user_id == user.id,
+                MealPlanEntry.plan_date >= past_start,
+                MealPlanEntry.plan_date <= week_end,
+            )
+            .order_by(MealPlanEntry.plan_date)
         )
-        .order_by(MealPlanEntry.plan_date)
-    ).all()
+    )
 
     days = [today + timedelta(days=offset) for offset in range(PLAN_DAYS)]
     span = (week_end - past_start).days + 1
     shown = [past_start + timedelta(days=offset) for offset in range(span)]
     by_day = {day: [e for e in entries if e.plan_date == day] for day in shown}
-    groups = _recipe_groups(db, user.id, entries, today)  # type: ignore[arg-type]
+    groups = _recipe_groups(db, user.id, entries, today)
 
-    return _render(
+    return render(
         request,
         "plan.html",
         by_day=by_day,
@@ -242,7 +241,7 @@ def plan_page(
         today=today,
         has_meals=any(by_day.values()),
         past_days=[day for day in shown if day < today and by_day[day]],
-        cook_toast=_cook_toast(db, user, cooked_cook, "/plan"),
+        cook_toast=cook_toast(db, user, cooked_cook, "/plan"),
         recipe_groups=groups,
         show_recipe_filter=sum(len(options) for _, options in groups) > _FILTER_AFTER,
         week_end=week_end,
@@ -339,8 +338,8 @@ def add_to_plan(
     # Validate the recipe is theirs before planning it: without this, posting an
     # arbitrary id would put another user's recipe on your calendar, and the
     # plan page would then render its title.
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
-    servings = _parse_servings(form_text(form, "servings")) or _default_servings(recipe)
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
+    servings = _parse_servings(form_text(form, "servings")) or default_servings(recipe)
     skipped = False
     added_entry: MealPlanEntry | None = None
     added_days: list[date] = []
@@ -359,12 +358,12 @@ def add_to_plan(
             if added_entry is None:
                 added_entry = entry
     # The recipe page asks to come back with a toast. Everywhere else stays on the plan.
-    nxt = _safe_next(form_text(form, "next"))
+    nxt = safe_next(form_text(form, "next"))
     path = nxt.split("?", 1)[0].split("#", 1)[0].rstrip("/")
     back = path == f"/recipes/{recipe.id}"
     if added_entry is not None:
         db.flush()
-        _sync_shopping(db, user.id)
+        sync_shopping(db, user.id)
         if back:
             planned = ",".join(day.isoformat() for day in added_days)
             return RedirectResponse(f"/recipes/{recipe.id}?planned={planned}", status_code=303)
@@ -391,13 +390,13 @@ def plan_day(
     kind, _, value = choice.partition(":")
     entry: MealPlanEntry | None = None
     if kind == "r" and value.isdigit():
-        recipe = _owned(db, Recipe, int(value), user, "recipe")
-        entry = _plan_recipe(db, user.id, recipe.id, plan_date, _default_servings(recipe))
+        recipe = owned(db, Recipe, int(value), user, "recipe")
+        entry = _plan_recipe(db, user.id, recipe.id, plan_date, default_servings(recipe))
     elif kind == "n" and value in NOTE_TITLES:
         entry = _plan_note(db, user.id, plan_date, value)
     if entry is not None:
         db.flush()
-        _sync_shopping(db, user.id)
+        sync_shopping(db, user.id)
         return RedirectResponse(f"/plan?added={entry.id}", status_code=303)
     return RedirectResponse(f"/plan#d-{plan_date.isoformat()}", status_code=303)
 
@@ -416,7 +415,7 @@ def restore_plan_entry(
     servings = int(fields["servings"])
     slot = MealSlot(fields["slot"])
     if "recipe" in fields:
-        recipe = _owned(db, Recipe, int(fields["recipe"]), user, "recipe")
+        recipe = owned(db, Recipe, int(fields["recipe"]), user, "recipe")
         entry = _plan_recipe(db, user.id, recipe.id, day, servings, slot)
     else:
         entry = _plan_note(
@@ -425,7 +424,7 @@ def restore_plan_entry(
     if entry is None:
         return RedirectResponse("/plan", status_code=303)
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(f"/plan?added={entry.id}", status_code=303)
 
 
@@ -436,10 +435,10 @@ def move_plan_entry(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    entry = _owned(db, MealPlanEntry, entry_id, user, "plan entry")
+    entry = owned(db, MealPlanEntry, entry_id, user, "plan entry")
     if entry.cooked_at is not None or entry.skipped_at is not None:
         raise HTTPException(status_code=404, detail="No such plan entry")
-    today, week_end = _horizon()
+    today, week_end = horizon()
     if (
         plan_date == entry.plan_date
         or plan_date < today - timedelta(days=PAST_DAYS)
@@ -453,7 +452,7 @@ def move_plan_entry(
     # Keep updated_at. The recipe picker treats it as "recently planned".
     flag_modified(entry, "updated_at")
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(f"/plan?moved={entry.id}&from={origin}", status_code=303)
 
 
@@ -464,13 +463,13 @@ def set_plan_servings(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    entry = _owned(db, MealPlanEntry, entry_id, user, "plan entry")
+    entry = owned(db, MealPlanEntry, entry_id, user, "plan entry")
     if entry.recipe is None or entry.cooked_at is not None or entry.skipped_at is not None:
         raise HTTPException(status_code=404, detail="No such plan entry")
     entry.servings = servings
     entry.recipe.last_servings = servings
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(f"/plan#d-{entry.plan_date.isoformat()}", status_code=303)
 
 
@@ -496,7 +495,7 @@ def remove_from_plan(
             params["title"] = title
     db.delete(entry)
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(_plan_location(**params), status_code=303)
 
 
@@ -508,9 +507,9 @@ def skip_meal(
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     """Keep the plan entry and debit nothing. The meal didn't happen."""
-    entry = _owned(db, MealPlanEntry, entry_id, user, "plan entry")
+    entry = owned(db, MealPlanEntry, entry_id, user, "plan entry")
     if entry.cooked_at is None and entry.skipped_at is None:
         entry.skipped_at = datetime.now(UTC)
         db.flush()
-        _sync_shopping(db, user.id)
-    return RedirectResponse(_safe_next(next_path), status_code=303)
+        sync_shopping(db, user.id)
+    return RedirectResponse(safe_next(next_path), status_code=303)

@@ -179,7 +179,7 @@ def _recipe(session: Session, user: User, title: str, ingredients: list[str]) ->
 def _plan(
     session: Session,
     user: User,
-    recipe,  # noqa: ANN001
+    recipe,
     day: date,
     *,
     title: str | None = None,

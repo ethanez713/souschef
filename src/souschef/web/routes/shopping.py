@@ -18,6 +18,7 @@ from souschef.core.inventory import (
     set_level,
     void_events,
 )
+from souschef.core.recipes import LineNameError, name_recipe_lines
 from souschef.core.units import (
     InputUnitError,
     NeedsPackage,
@@ -52,16 +53,9 @@ from souschef.planning.shopping import (
     stockable,
 )
 from souschef.web import auth
-from souschef.web.common import (
-    _horizon,
-    _kitchen_unit_message,
-    _render,
-    _sync_shopping,
-    add_form_units,
-    page_generated_at,
-    purchase_qty_text,
-)
-from souschef.web.routes.recipes import NameMatchError, assign_named_match
+from souschef.web.common import horizon, sync_shopping
+from souschef.web.forms import add_form_units, kitchen_unit_message
+from souschef.web.templating import page_generated_at, purchase_qty_text, render
 
 router = APIRouter()
 
@@ -110,7 +104,7 @@ _SET_AMOUNT_NOTE = "set amount"
 
 
 def _missing_item(request: Request) -> HTMLResponse:
-    return _render(
+    return render(
         request,
         "error.html",
         status_code=404,
@@ -408,7 +402,7 @@ def _list_for_page(db: Session, user_id: int):
     active = live_list(db, user_id)
     today = local_today()
     if active is None or active.covers_from is None or active.covers_from < today:
-        return _sync_shopping(db, user_id)
+        return sync_shopping(db, user_id)
     return active
 
 
@@ -420,7 +414,7 @@ class ShopCounts:
 
 
 def _current_checks(db: Session, user_id: int) -> list[CheckRow]:
-    start, end = _horizon()
+    start, end = horizon()
     return check_first_rows(db, user_id, covers_from=start, covers_to=end)
 
 
@@ -491,7 +485,7 @@ def _render_shopping(
     check_unit: str = "",
     status_code: int = 200,
 ) -> HTMLResponse:
-    start, end = _horizon()
+    start, end = horizon()
     active = _list_for_page(db, user.id)
     check_rows = _current_checks(db, user.id)
     has_plan = (
@@ -524,7 +518,7 @@ def _render_shopping(
         db, add_name, add_unit, user.unit_system or "us"
     )
 
-    return _render(
+    return render(
         request,
         "shopping.html",
         status_code=status_code,
@@ -574,7 +568,7 @@ def shopping_page(
 def generate_shopping(
     user: User = Depends(auth.current_user), db: Session = Depends(get_db, scope="function")
 ) -> Response:
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse("/shopping", status_code=303)
 
 
@@ -603,13 +597,13 @@ def stock_shopping(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    listing = live_list(db, user.id) or _sync_shopping(db, user.id)
+    listing = live_list(db, user.id) or sync_shopping(db, user.id)
     try:
         names, event_ids = stock_ticked_items(db, user.id, listing)
     except (ShoppingError, UnitConversionError) as exc:
         db.rollback()
         return _render_shopping(request, db, user, add_error=str(exc), status_code=400)
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     pairs = [("added", name) for name in names]
     if event_ids:
         pairs.append(("stocked", ",".join(str(event_id) for event_id in event_ids)))
@@ -633,7 +627,7 @@ def _restore_stocked_rows(db: Session, user_id: int, ingredient_ids: set[int]) -
                 if item.ingredient_id is not None:
                     still_there.add(item.ingredient_id)
         db.flush()
-    rebuilt = _sync_shopping(db, user_id)
+    rebuilt = sync_shopping(db, user_id)
     for item in rebuilt.items:
         if item.ingredient_id not in ingredient_ids or item.is_skipped:
             continue
@@ -688,7 +682,7 @@ def add_shopping_item(
             parsed = parse_amount(amount)
         except InputUnitError as exc:
             return show(str(exc))
-    listing = live_list(db, user.id) or _sync_shopping(db, user.id)
+    listing = live_list(db, user.id) or sync_shopping(db, user.id)
     try:
         item = add_manual_item(
             db,
@@ -759,7 +753,7 @@ def have_shopping_item(
     except (UnitConversionError, ValueError) as exc:
         db.rollback()
         return _render_shopping(request, db, user, add_error=str(exc), status_code=400)
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _shop_redirect(have=str(event.id), always=str(ingredient_id) if earlier else "")
 
 
@@ -823,7 +817,7 @@ def have_check(
             check_for=ingredient.id,
             status_code=400,
         )
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _shop_redirect(have=str(event.id), always=str(ingredient.id) if earlier else "")
 
 
@@ -844,7 +838,7 @@ def need_check(
         return _render_shopping(
             request, db, user, check_error=str(exc), check_for=row.ingredient.id, status_code=400
         )
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _shop_redirect(need=str(event.id))
 
 
@@ -859,7 +853,7 @@ def still_check(
     if row is None:
         return _missing_item(request)
     event = confirm_level(db, user.id, row.ingredient)
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _shop_redirect(still=str(event.id))
 
 
@@ -895,7 +889,7 @@ def amount_check(
     except (UnitConversionError, ValueError) as exc:
         db.rollback()
         return _check_amount_error(request, db, user, ingredient_id, str(exc), amount, unit)
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _shop_redirect(amount_set=str(event.id))
 
 
@@ -963,7 +957,7 @@ def undo_shopping_amount(
     if edited:
         db.flush()
     else:
-        _sync_shopping(db, user.id)
+        sync_shopping(db, user.id)
     return RedirectResponse("/shopping", status_code=303)
 
 
@@ -981,7 +975,7 @@ def skip_shopping_item(
     item.is_skipped = True
     item.is_checked = False
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _shop_redirect(removed=str(kept))
 
 
@@ -997,7 +991,7 @@ def unskip_shopping_item(
         return _missing_item(request)
     item.is_skipped = False
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse("/shopping", status_code=303)
 
 
@@ -1043,8 +1037,8 @@ def name_shopping_item(
             status_code=400,
         )
     try:
-        ingredient = assign_named_match(db, item.label, name, lines)
-    except NameMatchError as exc:
+        ingredient = name_recipe_lines(db, item.label, name, lines)
+    except LineNameError as exc:
         return _render_shopping(
             request,
             db,
@@ -1058,12 +1052,12 @@ def name_shopping_item(
             request,
             db,
             user,
-            name_error=_kitchen_unit_message(exc, lines[0].unit or ""),
+            name_error=kitchen_unit_message(exc, lines[0].unit or ""),
             name_for=item.id,
             status_code=400,
         )
     was_ticked = item.is_checked
-    rebuilt = _sync_shopping(db, user.id)
+    rebuilt = sync_shopping(db, user.id)
     if was_ticked:
         for row in rebuilt.items:
             if row.ingredient_id == ingredient.id and not row.is_skipped:
@@ -1080,7 +1074,7 @@ def always_have_ingredient(
 ) -> Response:
     ingredient = db.get(CanonicalIngredient, ingredient_id)
     if ingredient is None:
-        return _render(
+        return render(
             request,
             "error.html",
             status_code=404,
@@ -1089,5 +1083,5 @@ def always_have_ingredient(
         )
     ingredient.is_staple = True
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _shop_redirect(staple=ingredient.name)

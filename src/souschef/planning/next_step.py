@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from souschef.planning.suggest import Suggestion
+
 
 @dataclass(frozen=True)
 class NextStepState:
@@ -79,12 +81,10 @@ def readiness_line(
     return Readiness(text, tone)
 
 
-def readiness_chip(suggestion: object) -> str:
+def readiness_chip(suggestion: Suggestion) -> str:
     """Ready, Missing N, Check N, or Missing N · check N."""
-    missing_n = len(getattr(suggestion, "missing", ()) or ()) + int(
-        getattr(suggestion, "unidentified", 0) or 0
-    )
-    check_n = len(getattr(suggestion, "to_check", ()) or ())
+    missing_n = len(suggestion.missing) + suggestion.unidentified
+    check_n = len(suggestion.to_check)
     if missing_n == 0 and check_n == 0:
         return "Ready"
     if missing_n and check_n:
@@ -94,10 +94,10 @@ def readiness_chip(suggestion: object) -> str:
     return f"Missing {missing_n}"
 
 
-def recipe_readiness(suggestion: object) -> str:
+def recipe_readiness(suggestion: Suggestion) -> str:
     """The recipes-list sub-line: the gaps by name. The row's chip already gives the count."""
-    names = [gap.ingredient.name for gap in getattr(suggestion, "missing", ()) or ()]
-    checks = [item.name for item in getattr(suggestion, "to_check", ()) or ()]
+    names = [gap.ingredient.name for gap in suggestion.missing]
+    checks = [item.name for item in suggestion.to_check]
     unidentified = int(getattr(suggestion, "unidentified", 0) or 0)
     clauses = []
     if names:

@@ -18,20 +18,39 @@ looking cookable when it isn't.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from souschef.core.catalog import create_ingredient, find_ingredient
 from souschef.core.inventory import physical_of
 from souschef.core.matching import IngredientMatcher
-from souschef.core.units import UnitConversionError, to_base
+from souschef.core.units import UnitConversionError, dimension_of, to_base
 from souschef.ingest.recipes.jsonld import RawRecipe, unescape_text
-from souschef.ingest.recipes.parsing import parse_all, parse_and_match
+from souschef.ingest.recipes.parsing import parse_all, parse_and_match, parse_line
 from souschef.logconfig import get_logger
 from souschef.models import CanonicalIngredient, Recipe, RecipeIngredient, RecipeSource
+from souschef.models.ingredient import AliasSource
 
 log = get_logger("souschef.recipes")
+
+_PLAIN_WATER = re.compile(
+    r"^(?:[\d\s/.\u00bc\u00bd\u00be\u2150-\u215e-]*"
+    r"(?:cups?|c|tbsps?|tsps?|tablespoons?|teaspoons?|ml|l|liters?|oz|ounces?|quarts?|pints?)?\.?\s*)"
+    r"(?:(?:cold|warm|hot|boiling|ice|ice-cold|lukewarm|tap|filtered|more|extra)\s+)*water$"
+)
+_SERVING_SUFFIX = re.compile(r"\b(?:to serve|for serving)\W*$")
+
+
+def is_ignorable(raw_text: str) -> bool:
+    """Lines that never gate a recipe: plain water, and anything "to serve" / "for serving"."""
+    text = re.sub(r"\([^)]*\)", " ", raw_text.lower())
+    if _SERVING_SUFFIX.search(text.strip()):
+        return True
+    head = text.split(",", 1)[0].strip()
+    return bool(_PLAIN_WATER.match(re.sub(r"\s+", " ", head)))
 
 
 @dataclass
@@ -233,8 +252,6 @@ def _matched_lines(
     title: str,
 ) -> list[RecipeIngredient]:
     """Parse and match lines the way an import does. The caller inserts them."""
-    from souschef.planning.suggest import is_ignorable
-
     matcher = IngredientMatcher(session)
     parsed_lines = parse_all(texts, matcher)
     unmatched = [p.raw_text for p in parsed_lines if not (p.match and p.match.is_match)]
@@ -409,3 +426,55 @@ def edit_recipe(
 
     _reload_ingredients(session, recipe)
     return bool(fresh or removed)
+
+
+class LineNameError(ValueError):
+    """The cook's name could not be applied to the recipe line."""
+
+
+def _base_unit_for_named_line(unit: str) -> str:
+    """Base unit for an ingredient named from a recipe line.
+
+    Recipe lines use count words ("clove", "bunch") that the add form treats as
+    packages. A recognised dimension wins here, and an unknown word stays a count
+    so naming the line still saves.
+    """
+    cleaned = unit.strip()
+    if not cleaned:
+        return "count"
+    try:
+        dim = dimension_of(cleaned)
+    except UnitConversionError as exc:
+        if "Don't know how much" in str(exc):
+            raise
+        return "count"
+    return {"mass": "g", "volume": "ml"}.get(dim, "count")
+
+
+def name_recipe_lines(
+    session: Session,
+    raw_text: str,
+    name: str,
+    lines: list[RecipeIngredient],
+) -> CanonicalIngredient:
+    """Point these lines at the food the cook named, and remember the alias.
+
+    Exact catalog hits are reused. Anything else is stored under the name they
+    typed — a fuzzy guess is how mirin became steak. The alias is the parsed
+    ingredient name, not the whole line, so "2 tbsp mirin" does not become the key.
+    """
+    clean = name.strip()
+    if not clean:
+        raise LineNameError("Enter the ingredient this line actually is.")
+    ingredient = find_ingredient(session, clean) or create_ingredient(
+        session, clean, base_unit=_base_unit_for_named_line(lines[0].unit or "")
+    )
+
+    parsed_name = parse_line(raw_text).name.strip()
+    if parsed_name and parsed_name.casefold() != raw_text.strip().casefold():
+        IngredientMatcher(session).learn(parsed_name, ingredient.id, source=AliasSource.MANUAL)
+    for line in lines:
+        line.ingredient_id = ingredient.id
+        line.match_confidence = 1.0
+    session.flush()
+    return ingredient

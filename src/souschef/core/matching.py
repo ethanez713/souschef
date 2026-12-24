@@ -418,12 +418,7 @@ class IngredientMatcher:
         if varied:
             forms.append(varied)
 
-        seen: set[str] = set()
-        return [
-            f
-            for f in forms
-            if f and not (f in seen or seen.add(f))  # type: ignore[func-returns-value]
-        ]
+        return [form for form in dict.fromkeys(forms) if form]
 
     def _hit(self, key: str) -> MatchResult | None:
         """Exact resolution: a user correction, else the catalog name, else an alias."""

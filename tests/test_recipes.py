@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from souschef.core.inventory import get_or_create_item, record_event
 from souschef.core.matching import IngredientMatcher
-from souschef.core.recipes import recipe_requirements, save_imported_recipe
+from souschef.core.recipes import is_ignorable, recipe_requirements, save_imported_recipe
 from souschef.ingest.recipes.jsonld import RawRecipe, extract_recipe
 from souschef.ingest.recipes.parsing import parse_and_match, parse_line
 from souschef.ingest.recipes.paste import parse_pasted_recipe
@@ -31,7 +31,7 @@ from souschef.planning.shopping import (
     to_purchase_quantity,
     unnamed_recipe_lines,
 )
-from souschef.planning.suggest import Surface, is_ignorable, score_recipe, suggest
+from souschef.planning.suggest import Surface, score_recipe, suggest
 
 FIXTURE = Path(__file__).parent / "fixtures" / "recipe_jsonld.html"
 UNMATCHED_LINES = Path(__file__).parent / "fixtures" / "unmatched_lines.txt"

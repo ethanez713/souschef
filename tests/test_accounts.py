@@ -256,7 +256,7 @@ def test_deleting_a_user_takes_their_data_with_them(
     assert seeded_session.scalars(select(ShoppingList)).all() == []
 
 
-def test_unit_preferences_persist(signed_in, seeded_session) -> None:  # noqa: ANN001
+def test_unit_preferences_persist(signed_in, seeded_session) -> None:
     from souschef.models import User
 
     page = signed_in.get("/settings")

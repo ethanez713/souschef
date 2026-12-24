@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
@@ -11,76 +12,43 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from souschef.core.catalog import create_ingredient, find_ingredient
+from souschef.core.belief import aware
 from souschef.core.inventory import pantry_view
-from souschef.core.matching import IngredientMatcher
 from souschef.core.recipes import (
+    LineNameError,
+    RequirementSet,
     create_manual_recipe,
     edit_recipe,
     find_saved_recipe,
+    name_recipe_lines,
     recipe_requirements,
     save_imported_recipe,
 )
-from souschef.core.units import UnitConversionError, dimension_of
+from souschef.core.units import UnitConversionError
 from souschef.db import get_db
-from souschef.ingest.recipes.importers import ImportError_, import_from_url
+from souschef.ingest.recipes.importers import RecipeImportError, import_from_url
 from souschef.ingest.recipes.jsonld import RawRecipe
 from souschef.ingest.recipes.paste import parse_pasted_recipe
 from souschef.models import (
-    CanonicalIngredient,
     Cook,
     MealPlanEntry,
     Recipe,
-    RecipeIngredient,
     RecipeSource,
     User,
 )
-from souschef.models.ingredient import AliasSource
-from souschef.models.recipe import MAX_MINUTES
+from souschef.models.recipe import MAX_MINUTES, MAX_SERVINGS
 from souschef.planning.suggest import by_surface, probably_gone_ids, suggest
 from souschef.web import auth
-from souschef.web.common import (
-    MAX_SERVINGS,
-    PLAN_DAYS,
-    _default_servings,
-    _horizon,
-    _is_htmx,
-    _kitchen_unit_message,
-    _owned,
-    _render,
-    _sync_shopping,
-    whole_number,
-)
+from souschef.web.common import PLAN_DAYS, default_servings, horizon, is_htmx, owned, sync_shopping
+from souschef.web.forms import kitchen_unit_message, whole_number
+from souschef.web.templating import render
 
 router = APIRouter()
-
-
-class NameMatchError(ValueError):
-    """The cook's name could not be applied to the recipe line."""
 
 
 _MAX_TITLE = 300
 _MAX_URL = 1000
 _MAX_LINE = 500
-
-
-def _base_unit_for_named_line(unit: str) -> str:
-    """Base unit for an ingredient named from a recipe line.
-
-    Recipe lines use count words ("clove", "bunch") that the add form treats as
-    packages. A recognised dimension wins here, and an unknown word stays a count
-    so naming the line still saves.
-    """
-    cleaned = unit.strip()
-    if not cleaned:
-        return "count"
-    try:
-        dim = dimension_of(cleaned)
-    except UnitConversionError as exc:
-        if "Don't know how much" in str(exc):
-            raise
-        return "count"
-    return {"mass": "g", "volume": "ml"}.get(dim, "count")
 
 
 def _field_lines(text: str) -> list[str]:
@@ -99,22 +67,14 @@ def _steps_text(instructions: str | None) -> str:
     return "\n".join(steps)
 
 
+@dataclass(frozen=True)
 class _PostedRecipe:
-    def __init__(
-        self,
-        title: str,
-        servings: int,
-        total_minutes: int | None,
-        source_url: str | None,
-        ingredient_lines: list[str],
-        instructions: str | None,
-    ) -> None:
-        self.title = title
-        self.servings = servings
-        self.total_minutes = total_minutes
-        self.source_url = source_url
-        self.ingredient_lines = ingredient_lines
-        self.instructions = instructions
+    title: str
+    servings: int
+    total_minutes: int | None
+    source_url: str | None
+    ingredient_lines: list[str]
+    instructions: str | None
 
 
 def _parse_recipe_form(
@@ -180,7 +140,7 @@ def _render_recipe_form(
     error: str = "",
     status_code: int = 200,
 ) -> HTMLResponse:
-    return _render(
+    return render(
         request,
         "recipe_form.html",
         status_code=status_code,
@@ -228,7 +188,7 @@ def _save_import(
     )
     recipe = save_imported_recipe(db, user.id, raw, source=source, external_id=external_id)
     if replacing:
-        _sync_shopping(db, user.id)
+        sync_shopping(db, user.id)
     return recipe
 
 
@@ -253,8 +213,8 @@ def recipes_page(
         or not archived_recipe.is_archived
     ):
         archived_recipe = None
-    template = "recipes_list.html" if _is_htmx(request) else "recipes.html"
-    return _render(
+    template = "recipes_list.html" if is_htmx(request) else "recipes.html"
+    return render(
         request,
         template,
         grouped=by_surface(suggestions),
@@ -280,7 +240,7 @@ def _recipe_matches(recipe: Recipe, needle: str) -> bool:
     return False
 
 
-def _recipe_rows(recipe: Recipe, requirements) -> tuple[list[dict], int]:  # noqa: ANN001
+def _recipe_rows(recipe: Recipe, requirements: RequirementSet) -> tuple[list[dict], int]:
     """Matched and unidentified lines in the recipe's own order."""
     pools: dict[str, list] = {}
     for req in requirements.requirements:
@@ -300,12 +260,6 @@ def _recipe_rows(recipe: Recipe, requirements) -> tuple[list[dict], int]:  # noq
     for bucket in pools.values():
         rows.extend({"req": req, "raw": req.raw_text, "line": None} for req in bucket)
     return rows, unmatched
-
-
-def _aware(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value
 
 
 def _latest_cook(db: Session, user_id: int, recipe_id: int) -> Cook | None:
@@ -348,7 +302,7 @@ def _recipe_page(
 ) -> HTMLResponse:
     requirements = recipe_requirements(db, recipe)
     rows, unmatched = _recipe_rows(recipe, requirements)
-    today, _ = _horizon()
+    today, _ = horizon()
     views = pantry_view(db, user.id)
     pantry = {v.ingredient.id: v for v in views}
     gone = probably_gone_ids(db, user.id, views, today)
@@ -367,9 +321,9 @@ def _recipe_page(
     live_cook = latest if latest is not None and latest.undone_at is None else None
     show_cooked_today = False
     if live_cook is not None:
-        age = datetime.now(UTC) - _aware(live_cook.cooked_at)
+        age = datetime.now(UTC) - aware(live_cook.cooked_at)
         show_cooked_today = age < timedelta(days=1)
-    return _render(
+    return render(
         request,
         "recipe_detail.html",
         planned_on=planned_on,
@@ -386,7 +340,7 @@ def _recipe_page(
         toast_message=toast_message,
         today=today,
         days=[today + timedelta(days=offset) for offset in range(PLAN_DAYS)],
-        cook_servings=_default_servings(recipe),
+        cook_servings=default_servings(recipe),
         max_servings=MAX_SERVINGS,
         live_cook=live_cook,
         show_cooked_today=show_cooked_today,
@@ -415,7 +369,7 @@ def recipe_detail(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     if toast == "Saved":
         toast_message = "Saved"
     elif toast == "Ignored":
@@ -486,8 +440,8 @@ def import_recipe(
 ) -> Response:
     try:
         result = import_from_url(db, user.id, url)
-    except ImportError_ as exc:
-        return _render(request, "import_result.html", error=str(exc), url=url)
+    except RecipeImportError as exc:
+        return render(request, "import_result.html", error=str(exc), url=url)
 
     recipe = _save_import(db, user, result.recipe, result.source, result.external_id)
     location = f"/recipes/{recipe.id}"
@@ -507,7 +461,7 @@ def paste_recipe(
 ) -> Response:
     raw = parse_pasted_recipe(text)
     if not raw.is_usable:
-        return _render(
+        return render(
             request,
             "import_result.html",
             error=(
@@ -529,44 +483,10 @@ def paste_recipe(
             method=_steps_text(raw.instructions),
         )
     if save != "1":
-        return _render(request, "import_result.html", recipe=raw, text=text)
+        return render(request, "import_result.html", recipe=raw, text=text)
     # Pasted text is not a site import. MANUAL is that source; the column is a string.
     recipe = _save_import(db, user, raw, RecipeSource.MANUAL, None)
     return RedirectResponse(f"/recipes/{recipe.id}?toast=Saved", status_code=303)
-
-
-def assign_named_match(
-    db: Session,
-    raw_text: str,
-    name: str,
-    lines: list[RecipeIngredient],
-) -> CanonicalIngredient:
-    """Point these lines at the food the cook named, and remember the alias.
-
-    Exact catalog hits are reused. Anything else is stored under the name they
-    typed — a fuzzy guess is how mirin became steak. The alias is the parsed
-    ingredient name, not the whole line, so "2 tbsp mirin" does not become the key.
-    """
-    clean = name.strip()
-    if not clean:
-        raise NameMatchError("Enter the ingredient this line actually is.")
-    if not lines:
-        raise HTTPException(status_code=404, detail="No such line")
-
-    from souschef.ingest.recipes.parsing import parse_line
-
-    ingredient = find_ingredient(db, clean) or create_ingredient(
-        db, clean, base_unit=_base_unit_for_named_line(lines[0].unit or "")
-    )
-
-    parsed_name = parse_line(raw_text).name.strip()
-    if parsed_name and parsed_name.casefold() != raw_text.strip().casefold():
-        IngredientMatcher(db).learn(parsed_name, ingredient.id, source=AliasSource.MANUAL)
-    for line in lines:
-        line.ingredient_id = ingredient.id
-        line.match_confidence = 1.0
-    db.flush()
-    return ingredient
 
 
 @router.post("/recipes/{recipe_id}/match")
@@ -578,11 +498,13 @@ def correct_recipe_match(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     lines = [line for line in recipe.ingredients if line.raw_text == raw_text]
+    if not lines:
+        raise HTTPException(status_code=404, detail="No such line")
     try:
-        assign_named_match(db, raw_text, name, lines)
-    except NameMatchError as exc:
+        name_recipe_lines(db, raw_text, name, lines)
+    except LineNameError as exc:
         return _recipe_page(
             request,
             db,
@@ -597,10 +519,10 @@ def correct_recipe_match(
             db,
             user,
             recipe,
-            match_error=_kitchen_unit_message(exc, lines[0].unit or ""),
+            match_error=kitchen_unit_message(exc, lines[0].unit or ""),
             status_code=400,
         )
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(
         f"/recipes/{recipe.id}?saved={quote(name.strip())}", status_code=303
     )
@@ -613,7 +535,7 @@ def remember_servings(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     count = whole_number(servings)
     if count is not None and 1 <= count <= MAX_SERVINGS:
         recipe.last_servings = count
@@ -627,14 +549,14 @@ def ignore_recipe_line(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     lines = [line for line in recipe.ingredients if line.raw_text == raw_text]
     if not lines:
         raise HTTPException(status_code=404, detail="No such line")
     for line in lines:
         line.is_ignored = True
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(f"/recipes/{recipe.id}?toast=Ignored", status_code=303)
 
 
@@ -645,7 +567,7 @@ def edit_recipe_form(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     return _render_recipe_form(
         request,
         heading="Edit recipe",
@@ -668,7 +590,7 @@ def save_recipe_edit(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     parsed, error = _parse_recipe_form(title, servings, minutes, source_url, ingredients, method)
     if parsed is None:
         return _render_recipe_form(
@@ -697,7 +619,7 @@ def save_recipe_edit(
         instructions=parsed.instructions,
     )
     if lines_changed or servings_changed:
-        _sync_shopping(db, user.id)
+        sync_shopping(db, user.id)
     return RedirectResponse(f"/recipes/{recipe.id}?toast=Saved", status_code=303)
 
 
@@ -707,7 +629,7 @@ def archive_recipe(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     recipe.is_archived = True
     return RedirectResponse(f"/recipes?archived={recipe.id}", status_code=303)
 
@@ -718,7 +640,7 @@ def restore_recipe(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     recipe.is_archived = False
     return RedirectResponse("/recipes?toast=Restored", status_code=303)
 

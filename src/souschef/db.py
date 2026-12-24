@@ -21,7 +21,7 @@ _SessionFactory: sessionmaker[Session] | None = None
 
 
 @event.listens_for(Engine, "connect")
-def _configure_connection(dbapi_connection, connection_record) -> None:  # noqa: ANN001, ARG001
+def _configure_connection(dbapi_connection, connection_record) -> None:
     cursor = dbapi_connection.cursor()
     if isinstance(dbapi_connection, sqlite3.Connection):
         # Off by default in SQLite, which silently lets orphaned rows accumulate; the

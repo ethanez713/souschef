@@ -21,8 +21,8 @@ def test_change_is_committed_before_the_response_starts(
         commit(self)
         order.append("commit")
 
-    async def recording_app(scope, receive, send):  # noqa: ANN001, ANN202
-        async def recording_send(message):  # noqa: ANN001, ANN202
+    async def recording_app(scope, receive, send):
+        async def recording_send(message):
             if message["type"] == "http.response.start":
                 order.append("response")
             await send(message)

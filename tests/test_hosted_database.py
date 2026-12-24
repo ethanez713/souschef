@@ -38,7 +38,7 @@ def _fresh_settings() -> Settings:
 
 
 @pytest.fixture
-def switch(tmp_path, monkeypatch) -> Iterator:  # noqa: ANN001
+def switch(tmp_path, monkeypatch) -> Iterator:
     """Point the app at SQLite ("") or at a Postgres URL, keeping one data directory."""
     monkeypatch.setenv("SOUSCHEF_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SOUSCHEF_CONFIG_DIR", str(tmp_path / "config"))
@@ -53,7 +53,7 @@ def switch(tmp_path, monkeypatch) -> Iterator:  # noqa: ANN001
 
 
 @pytest.mark.parametrize("scheme", ["postgres", "postgresql"])
-def test_a_provider_url_selects_the_installed_driver(switch, scheme) -> None:  # noqa: ANN001
+def test_a_provider_url_selects_the_installed_driver(switch, scheme) -> None:
     settings = switch(f"{scheme}://cook:p%40ss@db.example.test/kitchen?sslmode=require")
     url = settings.sqlalchemy_url
     assert url.drivername == "postgresql+psycopg"
@@ -61,24 +61,24 @@ def test_a_provider_url_selects_the_installed_driver(switch, scheme) -> None:  #
     assert url.query["sslmode"] == "require"
 
 
-def test_the_database_password_is_never_shown(switch) -> None:  # noqa: ANN001
+def test_the_database_password_is_never_shown(switch) -> None:
     settings = switch("postgresql://cook:hunter2@db.example.test/kitchen")
     assert settings.database_label == "db.example.test/kitchen"
     assert "hunter2" not in repr(settings)
     assert "hunter2" not in scrub("cannot reach postgresql://cook:hunter2@db.example.test/kitchen")
 
 
-def test_a_hosted_server_never_invents_an_encryption_key(switch, monkeypatch) -> None:  # noqa: ANN001
+def test_a_hosted_server_never_invents_an_encryption_key(switch, monkeypatch) -> None:
     monkeypatch.delenv("SOUSCHEF_SECRET_KEY", raising=False)
     settings = switch("postgresql://cook:pw@db.example.test/kitchen")
     assert ensure_local_secrets() == []
     assert not settings.config_dir.exists()
 
 
-def test_today_is_the_kitchens_date_not_the_servers(monkeypatch) -> None:  # noqa: ANN001
+def test_today_is_the_kitchens_date_not_the_servers(monkeypatch) -> None:
     class DinnerTime(datetime):
         @classmethod
-        def now(cls, tz=None):  # noqa: ANN001, ANN206
+        def now(cls, tz=None):
             return datetime(2026, 3, 5, 1, 0, tzinfo=UTC).astimezone(tz)
 
     monkeypatch.setattr(config_module, "datetime", DinnerTime)
@@ -87,7 +87,7 @@ def test_today_is_the_kitchens_date_not_the_servers(monkeypatch) -> None:  # noq
 
 
 @pytest.mark.skipif(not POSTGRES, reason="needs SOUSCHEF_TEST_DATABASE_URL")
-def test_a_kitchen_moves_to_postgres_and_back(switch) -> None:  # noqa: ANN001
+def test_a_kitchen_moves_to_postgres_and_back(switch) -> None:
     import psycopg
 
     base = make_url(POSTGRES)

@@ -21,8 +21,10 @@ from souschef.planning.suggest import (
     suggest,
 )
 from souschef.web import auth
-from souschef.web.common import PAST_DAYS, _change_toast, _cook_toast, _horizon, _render
+from souschef.web.common import PAST_DAYS, horizon
 from souschef.web.routes.shopping import shop_counts
+from souschef.web.templating import render
+from souschef.web.toasts import change_toast, cook_toast
 
 router = APIRouter()
 
@@ -60,7 +62,7 @@ def render_home(
     cooked_cook: int = 0,
     form_error: str = "",
 ) -> HTMLResponse:
-    today, horizon_end = _horizon()
+    today, horizon_end = horizon()
     past_start = today - timedelta(days=PAST_DAYS)
     past_meals = db.scalars(
         select(MealPlanEntry)
@@ -145,7 +147,7 @@ def render_home(
                 [item.name for item in offer.to_check],
             )
 
-    return _render(
+    return render(
         request,
         "dashboard.html",
         past_meals=past_meals,
@@ -156,8 +158,8 @@ def render_home(
         offer_readiness=offer_readiness,
         step=step,
         tomorrow_title=_meal_title(tomorrow_entry) if tomorrow_entry is not None else "",
-        change=_change_toast(db, user, changed),
-        cook_toast=_cook_toast(db, user, cooked_cook, "/"),
+        change=change_toast(db, user, changed),
+        cook_toast=cook_toast(db, user, cooked_cook, "/"),
         form_error=form_error,
     )
 

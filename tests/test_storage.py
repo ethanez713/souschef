@@ -9,7 +9,7 @@ from souschef.storage.local import LocalStorage
 
 
 @pytest.fixture
-def storage(tmp_path) -> LocalStorage:  # noqa: ANN001
+def storage(tmp_path) -> LocalStorage:
     return LocalStorage(tmp_path / "data")
 
 

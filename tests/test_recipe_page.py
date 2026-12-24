@@ -20,7 +20,7 @@ from souschef.models import (
     RecipeIngredient,
     RecipeSource,
 )
-from souschef.web.common import _fractions
+from souschef.web.templating import _fractions
 
 
 def _recipe(session: Session, user_id: int, line: str, name: str, grams: float) -> Recipe:

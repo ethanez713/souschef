@@ -27,7 +27,7 @@ from souschef.models import (
 )
 from souschef.models.planning import ItemSource
 from souschef.planning.shopping import check_first_rows, live_list
-from souschef.web.common import _horizon
+from souschef.web.common import horizon
 
 
 def ing(session: Session, name: str) -> CanonicalIngredient:
@@ -159,7 +159,7 @@ def test_still_right_on_an_audit_row_writes_confirm_and_drops_it(
         "https://example.com/check-still",
     )
 
-    start, end = _horizon()
+    start, end = horizon()
     rows = check_first_rows(seeded_session, web_user.id, covers_from=start, covers_to=end)
     assert [row.ingredient.id for row in rows] == [rice.id]
     assert rows[0].kind.value == "audit"

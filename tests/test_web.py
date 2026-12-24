@@ -557,7 +557,7 @@ def test_two_same_day_shopping_gets_write_nothing(
 
     writes: list[str] = []
 
-    def hear(conn, cursor, statement, parameters, context, executemany):  # noqa: ARG001
+    def hear(conn, cursor, statement, parameters, context, executemany):
         text = statement.decode() if isinstance(statement, bytes) else statement
         verb = text.lstrip().split(None, 1)[0].upper()
         if verb in {"INSERT", "UPDATE", "DELETE"}:
@@ -2979,7 +2979,7 @@ def test_an_undo_of_someone_elses_event_changes_nothing(
     assert "Threw out" not in notice.text
 
 
-def _pasta_recipe(session: Session, user: User, servings: int = 4):  # noqa: ANN202
+def _pasta_recipe(session: Session, user: User, servings: int = 4):
     return save_imported_recipe(
         session,
         user.id,
@@ -3166,7 +3166,7 @@ def test_cooking_remembers_the_servings_on_the_recipe_and_the_entry(
 
 
 def test_confidence_mark_follows_certainty_thresholds() -> None:
-    from souschef.web.common import templates
+    from souschef.web.templating import templates
 
     macros = templates.env.get_template("macros.html").module
 
@@ -3273,8 +3273,8 @@ def test_uncertain_levels_get_a_confidence_bubble_and_home_says_check(
     assert 'action="/pantry/' not in home
 
 
-def _macros():  # noqa: ANN202
-    from souschef.web.common import templates
+def _macros():
+    from souschef.web.templating import templates
 
     return templates.env.get_template("macros.html").module
 
@@ -3301,7 +3301,7 @@ def test_macros_group_header_shows_the_count_only_when_given() -> None:
 
 
 def test_macros_sheet_toast_and_sticky_bar() -> None:
-    from souschef.web.common import templates
+    from souschef.web.templating import templates
 
     env = templates.env
     page = env.from_string(
@@ -3662,7 +3662,7 @@ def test_picker_recipe_omits_archived_and_lists_recent_cooks_and_plans(
 
 
 def test_picker_macro_renders_the_hidden_input_and_the_sheet_search() -> None:
-    from souschef.web.common import templates
+    from souschef.web.templating import templates
 
     page = templates.env.from_string(
         '{% from "macros.html" import picker %}'

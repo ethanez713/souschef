@@ -48,11 +48,11 @@ _NYT_HOST = re.compile(r"(^|\.)cooking\.nytimes\.com$", re.IGNORECASE)
 _NYT_RECIPE_ID = re.compile(r"/recipes/(\d+)")
 
 
-class ImportError_(RuntimeError):
+class RecipeImportError(RuntimeError):
     """Import failed for a reason worth showing the user."""
 
 
-class ExternalCallBlocked(ImportError_):
+class ExternalCallBlocked(RecipeImportError):
     """A network call was attempted while external access is disabled."""
 
 
@@ -68,7 +68,7 @@ class ImportResult:
 def is_nyt_url(url: str) -> bool:
     try:
         host = httpx.URL(url).host or ""
-    except Exception:  # noqa: BLE001 - malformed URL is simply not NYT
+    except Exception:  # malformed URL is simply not NYT
         return False
     return bool(_NYT_HOST.search(host))
 
@@ -140,12 +140,14 @@ def fetch_html(url: str, *, cookie: str | None = None) -> tuple[str, str]:
     try:
         typed = httpx.URL(url)
     except httpx.InvalidURL as exc:
-        raise ImportError_("That isn't a web address.") from exc
+        raise RecipeImportError("That isn't a web address.") from exc
 
     def refuse_redirect_inwards(request: httpx.Request) -> None:
         # A page on the internet has no business sending this machine to its own network.
         if request.url.host != typed.host and _is_private_host(request.url.host):
-            raise ImportError_("That page redirects to a private address, so it was not opened.")
+            raise RecipeImportError(
+                "That page redirects to a private address, so it was not opened."
+            )
 
     log.info("Fetching %s (authenticated=%s)", url, bool(cookie))
     body = bytearray()
@@ -167,27 +169,27 @@ def fetch_html(url: str, *, cookie: str | None = None) -> tuple[str, str]:
             for chunk in response.iter_bytes():
                 body += chunk
                 if len(body) > MAX_PAGE_BYTES:
-                    raise ImportError_("That page is too large to be a recipe.")
+                    raise RecipeImportError("That page is too large to be a recipe.")
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
         log.warning("Fetch failed for %s: %s", url, exc)
-        raise ImportError_(f"Could not reach {url}: {exc}") from exc
+        raise RecipeImportError(f"Could not reach {url}: {exc}") from exc
 
     if response.status_code == 403:
         log.warning("403 from %s (cookie present=%s)", url, bool(cookie))
         if is_nyt_url(url):
-            raise ImportError_(
+            raise RecipeImportError(
                 "NYT refused the request (403). Your saved session cookie may have "
                 "expired — re-enter it in Settings."
             )
-        raise ImportError_("That site blocks automated imports.")
+        raise RecipeImportError("That site blocks automated imports.")
     if response.status_code == 429:
         log.warning("429 from %s", url)
-        raise ImportError_(
+        raise RecipeImportError(
             "That site is rate-limiting requests. Wait a bit and try the same URL again."
         )
     if response.status_code >= 400:
         log.warning("HTTP %d from %s", response.status_code, url)
-        raise ImportError_(f"{url} returned HTTP {response.status_code}")
+        raise RecipeImportError(f"{url} returned HTTP {response.status_code}")
 
     final_url = str(response.url)
     log.info("Fetched %s (%d bytes)", final_url, len(body))
@@ -203,7 +205,7 @@ def import_from_url(session: Session, user_id: int, url: str) -> ImportResult:
     """
     url = url.strip()
     if not url.lower().startswith(("http://", "https://")):
-        raise ImportError_("Enter a full URL starting with http:// or https://")
+        raise RecipeImportError("Enter a full URL starting with http:// or https://")
 
     nyt = is_nyt_url(url)
     cookie = get_nyt_cookie(session, user_id) if nyt else None
@@ -211,7 +213,7 @@ def import_from_url(session: Session, user_id: int, url: str) -> ImportResult:
         url = str(httpx.URL(url).copy_with(scheme="https", port=None))
 
     if nyt and not cookie:
-        raise ImportError_(
+        raise RecipeImportError(
             "NYT Cooking recipes need your session cookie. Add it in Settings -- "
             "SousChef stores the cookie only, never your password."
         )
@@ -233,7 +235,7 @@ def import_from_url(session: Session, user_id: int, url: str) -> ImportResult:
 
     if recipe is None or not recipe.is_usable:
         log.warning("No usable recipe extracted from %s", final_url)
-        raise ImportError_(
+        raise RecipeImportError(
             "No recipe found on that page. If it is behind a paywall, check that "
             "your session cookie is current."
         )
@@ -265,13 +267,13 @@ def _scrape_fallback(html: str, url: str) -> RawRecipe | None:
 
     try:
         scraper = scrape_html(html, org_url=url)
-    except Exception:  # noqa: BLE001 - unsupported site is an expected outcome
+    except Exception:  # unsupported site is an expected outcome
         return None
 
-    def safe(getter, default=None):  # noqa: ANN001, ANN202
+    def safe(getter, default=None):
         try:
             return getter()
-        except Exception:  # noqa: BLE001 - scrapers raise for absent fields
+        except Exception:  # scrapers raise for absent fields
             return default
 
     ingredients = safe(scraper.ingredients, []) or []

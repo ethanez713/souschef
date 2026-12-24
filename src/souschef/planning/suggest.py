@@ -22,7 +22,6 @@ list-maker.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -32,7 +31,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from souschef.config import local_today
 from souschef.core.inventory import PantryView, known_ingredient_ids, pantry_view
-from souschef.core.recipes import RequirementSet, recipe_requirements
+from souschef.core.recipes import RequirementSet, is_ignorable, recipe_requirements
 from souschef.core.spoilage import Freshness, freshness_by_ingredient
 from souschef.models import CanonicalIngredient, Recipe
 
@@ -132,23 +131,6 @@ def nonoptional_unmatched(recipe: Recipe, requirements: RequirementSet) -> list[
         kept.append(line.raw_text)
     kept.extend(pool)
     return kept
-
-
-_PLAIN_WATER = re.compile(
-    r"^(?:[\d\s/.\u00bc\u00bd\u00be\u2150-\u215e-]*"
-    r"(?:cups?|c|tbsps?|tsps?|tablespoons?|teaspoons?|ml|l|liters?|oz|ounces?|quarts?|pints?)?\.?\s*)"
-    r"(?:(?:cold|warm|hot|boiling|ice|ice-cold|lukewarm|tap|filtered|more|extra)\s+)*water$"
-)
-_SERVING_SUFFIX = re.compile(r"\b(?:to serve|for serving)\W*$")
-
-
-def is_ignorable(raw_text: str) -> bool:
-    """Lines that never gate a recipe: plain water, and anything "to serve" / "for serving"."""
-    text = re.sub(r"\([^)]*\)", " ", raw_text.lower())
-    if _SERVING_SUFFIX.search(text.strip()):
-        return True
-    head = text.split(",", 1)[0].strip()
-    return bool(_PLAIN_WATER.match(re.sub(r"\s+", " ", head)))
 
 
 def _expiring_soon(view: PantryView, today: date) -> bool:

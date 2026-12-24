@@ -4,22 +4,17 @@ from __future__ import annotations
 
 import time
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import PlainTextResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.base import RequestResponseEndpoint
 
 from souschef import logconfig
 from souschef.config import LOOPBACK_HOSTS, ensure_local_secrets, get_settings
-from souschef.web.common import (
-    STATIC_DIR,
-    _render,
-    log,
-    request_hostname,
-)
+from souschef.web.common import log, request_hostname
 from souschef.web.routes import (
     cook,
     home,
@@ -32,15 +27,18 @@ from souschef.web.routes import (
     shopping,
 )
 from souschef.web.static_files import ContentTaggedFiles
+from souschef.web.templating import STATIC_DIR, render
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):  # noqa: ANN201
+async def lifespan(_app: FastAPI):
     ensure_local_secrets()
     logconfig.log_startup(get_settings())
     yield
     log.info("SousChef shutting down")
 
+
+logconfig.configure()
 
 # openapi_url is disabled alongside the docs UIs: with only those two off,
 # /openapi.json still served the full route schema to anonymous callers.
@@ -62,11 +60,11 @@ def _without_default_port(authority: str) -> str:
 
 def _is_same_site(origin: str, host: str) -> bool:
     """Whether a form came from this app. Another port of this machine is another app."""
-    return _without_default_port(urlsplit(origin).netloc) == _without_default_port(host)
+    return _without_default_port(origin.partition("://")[2]) == _without_default_port(host)
 
 
 @app.middleware("http")
-async def host_guard(request: Request, call_next):  # noqa: ANN001, ANN201
+async def host_guard(request: Request, call_next: RequestResponseEndpoint) -> Response:
     """Refuse a request that did not come through loopback, Tailscale or a named host.
 
     Nothing checks who the caller is, so a public name that resolves here
@@ -88,7 +86,7 @@ async def host_guard(request: Request, call_next):  # noqa: ANN001, ANN201
 
 
 @app.middleware("http")
-async def request_logging(request: Request, call_next):  # noqa: ANN001, ANN201
+async def request_logging(request: Request, call_next):
     """Log every request, and make unhandled errors impossible to miss.
 
     Without this an exception surfaces as a bare 500 in the browser and nothing
@@ -131,7 +129,7 @@ async def request_logging(request: Request, call_next):  # noqa: ANN001, ANN201
 
 
 @app.middleware("http")
-async def security_headers(request: Request, call_next):  # noqa: ANN001, ANN201
+async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -172,7 +170,7 @@ async def http_exception_page(request: Request, exc: StarletteHTTPException) -> 
         400: "That didn't work",
         405: "That didn't work",
     }
-    return _render(
+    return render(
         request,
         "error.html",
         status_code=exc.status_code,
@@ -185,7 +183,7 @@ async def http_exception_page(request: Request, exc: StarletteHTTPException) -> 
 async def validation_page(request: Request, exc: RequestValidationError) -> Response:
     if _wants_json(request):
         return await request_validation_exception_handler(request, exc)
-    return _render(
+    return render(
         request,
         "error.html",
         status_code=422,

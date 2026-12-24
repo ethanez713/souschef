@@ -31,7 +31,7 @@ from souschef.models import (
 from souschef.planning.next_step import readiness_chip
 from souschef.planning.suggest import probably_gone_ids, score_recipe
 from souschef.web import auth
-from souschef.web.common import _render
+from souschef.web.templating import render
 
 router = APIRouter()
 
@@ -222,7 +222,7 @@ def _fragment(
     kind: str = "",
     asked: str = "",
 ) -> HTMLResponse:
-    return _render(
+    return render(
         request,
         "pick_rows.html",
         rows=rows,

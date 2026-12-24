@@ -76,7 +76,7 @@ def session(_schema: None) -> Iterator[Session]:
         db.close()
 
 
-def _make_user(session: Session, username: str, *, is_admin: bool = False):  # noqa: ANN202
+def _make_user(session: Session, username: str, *, is_admin: bool = False):
     """Insert an account directly."""
     from souschef.models import User
 
@@ -92,19 +92,19 @@ def _make_user(session: Session, username: str, *, is_admin: bool = False):  # n
 
 
 @pytest.fixture
-def user(session: Session):  # noqa: ANN201
+def user(session: Session):
     """The account that owns whatever a test creates."""
     return _make_user(session, "tester", is_admin=True)
 
 
 @pytest.fixture
-def other_user(session: Session):  # noqa: ANN201
+def other_user(session: Session):
     """A second account, for proving one user cannot reach another's data."""
     return _make_user(session, "intruder")
 
 
 @pytest.fixture
-def owner(user) -> int:  # noqa: ANN001
+def owner(user) -> int:
     """Shorthand for the owning user's id, which most core calls take."""
     return user.id
 
@@ -153,7 +153,7 @@ def signed_in(client: TestClient, seeded_session: Session) -> TestClient:
 
 
 @pytest.fixture
-def web_user(signed_in: TestClient, session: Session):  # noqa: ANN201, ARG001
+def web_user(signed_in: TestClient, session: Session):
     """The account requests act as, for seeding data it should see."""
     from sqlalchemy import select
 

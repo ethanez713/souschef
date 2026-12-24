@@ -40,18 +40,11 @@ from souschef.core.units import (
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient, EventReason, InventoryEvent, PantryItem, User
 from souschef.web import auth
-from souschef.web.common import (
-    _adhoc_units,
-    _change_toast,
-    _is_htmx,
-    _kitchen_unit_message,
-    _on_hand,
-    _render,
-    _safe_next,
-    _sync_shopping,
-    add_form_units,
-    page_generated_at,
-)
+from souschef.web.common import is_htmx, on_hand, sync_shopping
+from souschef.web.forms import add_form_units, adhoc_units, kitchen_unit_message, safe_next
+from souschef.web.routes.home import render_home
+from souschef.web.templating import page_generated_at, render
+from souschef.web.toasts import change_toast
 
 router = APIRouter()
 
@@ -63,7 +56,7 @@ def _pantry_url(q: str) -> str:
 
 
 def _after_pantry_edit(q: str, next_path: str) -> str:
-    return _safe_next(next_path) if next_path else _pantry_url(q)
+    return safe_next(next_path) if next_path else _pantry_url(q)
 
 
 def _with_param(url: str, key: str, value: object) -> str:
@@ -121,7 +114,7 @@ def _group_pantry(views: list) -> tuple[dict[str, list], list, int]:
             continue
         if not view.is_known:
             continue
-        if _on_hand(view):
+        if on_hand(view):
             grouped.setdefault(str(view.item.location), []).append(view)
         else:
             out.append(view)
@@ -134,7 +127,7 @@ def _stock_change(db: Session, user: User, event_id: int) -> dict | None:
     Purchases, confirms and corrections already come from the shared helper.
     A waste event is only toasted from the pantry, as "Threw out <name>".
     """
-    change = _change_toast(db, user, event_id)
+    change = change_toast(db, user, event_id)
     if change is not None or not event_id:
         return change
     event = db.get(InventoryEvent, event_id)
@@ -221,8 +214,8 @@ def _pantry_page(
     )
     # A live-search keystroke swaps in only the list; a full navigation renders
     # the page around it.
-    template = "pantry_list.html" if _is_htmx(request) else "pantry.html"
-    return _render(
+    template = "pantry_list.html" if is_htmx(request) else "pantry.html"
+    return render(
         request,
         template,
         status_code=status_code,
@@ -306,16 +299,14 @@ def _check_error(
     next_path: str,
     message: str,
 ) -> HTMLResponse:
-    target = _safe_next(next_path) if next_path.strip() else ""
+    target = safe_next(next_path) if next_path.strip() else ""
     path = target.split("?", 1)[0].split("#", 1)[0] if target else ""
     if path == "/":
-        from souschef.web.routes.home import render_home
-
         page = render_home(request, db, user, form_error=message)
         page.status_code = 400
         return page
     # htmx 2 does not swap a 4xx into #pantry-list, so the notice only shows at 200.
-    status = 200 if _is_htmx(request) else 400
+    status = 200 if is_htmx(request) else 400
     return _pantry_page(request, db, user, q, level_error=message, status_code=status)
 
 
@@ -338,7 +329,7 @@ def check_item(
         event = _record_check(db, user, ingredient, quantity, shown, unit)
     except (UnitConversionError, ValueError) as exc:
         return _check_error(request, db, user, q, next_path, str(exc))
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     target = _with_param(_after_pantry_edit(q, next_path), "changed", event.id)
     return RedirectResponse(target, status_code=303)
 
@@ -352,7 +343,7 @@ def undo_pantry_event(
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     if undo_event(db, user.id, event_id) is not None:
-        _sync_shopping(db, user.id)
+        sync_shopping(db, user.id)
     return RedirectResponse(_after_pantry_edit(q, next_path), status_code=303)
 
 
@@ -374,7 +365,7 @@ def discard_stock(
     event = discard_item(db, user.id, ingredient)
     if event is None:
         return RedirectResponse(_pantry_url(q), status_code=303)
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(_with_param(_pantry_url(q), "changed", event.id), status_code=303)
 
 
@@ -394,7 +385,7 @@ def set_restock_floor(
     if clear:
         item.restock_threshold = None
         db.flush()
-        _sync_shopping(db, user.id)
+        sync_shopping(db, user.id)
         return RedirectResponse(
             _with_param(_pantry_url(q), "cleared", ingredient.id), status_code=303
         )
@@ -405,10 +396,10 @@ def set_restock_floor(
             physical_of(ingredient),
         )
     except (UnitConversionError, ValueError) as exc:
-        status = 200 if _is_htmx(request) else 400
+        status = 200 if is_htmx(request) else 400
         return _pantry_page(request, db, user, q, level_error=str(exc), status_code=status)
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(_with_param(_pantry_url(q), "floor", ingredient.id), status_code=303)
 
 
@@ -431,7 +422,7 @@ def mark_always_have(
         item.restock_threshold = None
     ingredient.is_staple = True
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return RedirectResponse(_with_param(_pantry_url(q), "staple", ingredient.id), status_code=303)
 
 
@@ -527,7 +518,7 @@ def add_to_pantry(
             package_unit=ingredient.package_unit if ingredient is not None else None,
         )
         if ingredient is None:
-            base_unit, _store_unit = _adhoc_units(resolved.unit or "")
+            base_unit, _store_unit = adhoc_units(resolved.unit or "")
             ingredient = create_ingredient(db, clean_name, base_unit=base_unit)
         event = record_event(
             db,
@@ -544,8 +535,8 @@ def add_to_pantry(
         db.rollback()
         if pack:
             return show(str(exc), word=pack)
-        return show(_kitchen_unit_message(exc, unit))
-    _sync_shopping(db, user.id)
+        return show(kitchen_unit_message(exc, unit))
+    sync_shopping(db, user.id)
     target = _pantry_url(q)
     if again:
         target = _with_param(target, "again", 1)

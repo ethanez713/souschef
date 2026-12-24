@@ -24,19 +24,11 @@ from souschef.core.units import (
 )
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient, Cook, MealPlanEntry, Recipe, User
+from souschef.models.recipe import MAX_SERVINGS
 from souschef.web import auth
-from souschef.web.common import (
-    MAX_SERVINGS,
-    PAST_DAYS,
-    _default_servings,
-    _owned,
-    _render,
-    _safe_next,
-    _sync_shopping,
-    form_text,
-    posted_form,
-    whole_number,
-)
+from souschef.web.common import PAST_DAYS, default_servings, owned, sync_shopping
+from souschef.web.forms import form_text, posted_form, safe_next, whole_number
+from souschef.web.templating import render
 
 router = APIRouter()
 
@@ -93,7 +85,7 @@ def _cook_page(
     error: str = "",
     status_code: int = 200,
 ) -> HTMLResponse:
-    servings = servings or (plan_entry.servings if plan_entry else 0) or _default_servings(recipe)
+    servings = servings or (plan_entry.servings if plan_entry else 0) or default_servings(recipe)
     servings = min(max(servings, 1), MAX_SERVINGS)
     requirements = recipe_requirements(db, recipe, servings=servings)
     pantry = {v.ingredient.id: v for v in pantry_view(db, user.id)}
@@ -123,7 +115,7 @@ def _cook_page(
     cooked_on = today
     if plan_entry is not None and plan_entry.plan_date in set(_cook_dates(today)):
         cooked_on = plan_entry.plan_date
-    return _render(
+    return render(
         request,
         "cook_preview.html",
         status_code=status_code,
@@ -150,10 +142,10 @@ def cook_preview(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     plan_entry = None
     if entry:
-        plan_entry = _owned(db, MealPlanEntry, entry, user, "plan entry")
+        plan_entry = owned(db, MealPlanEntry, entry, user, "plan entry")
         if plan_entry.recipe_id != recipe.id:
             raise HTTPException(status_code=404, detail="No such plan entry")
     return _cook_page(request, db, user, recipe, plan_entry=plan_entry, servings=servings)
@@ -232,7 +224,7 @@ def _after_cook(recipe: Recipe, cook: Cook | None, back: str) -> RedirectRespons
     """Plan and Home log a past meal in one tap and stay put, with a toast to undo it."""
     if not back:
         return RedirectResponse(f"/recipes/{recipe.id}?cooked=1", status_code=303)
-    target = _safe_next(back)
+    target = safe_next(back)
     if cook is not None:
         target += f"{'&' if '?' in target else '?'}cooked_cook={cook.id}"
     return RedirectResponse(target, status_code=303)
@@ -246,11 +238,11 @@ def mark_cooked(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     back = form_text(form, "next")
     plan_entry = None
     if entry_text := form_text(form, "entry_id"):
-        plan_entry = _owned(db, MealPlanEntry, whole_number(entry_text) or 0, user, "plan entry")
+        plan_entry = owned(db, MealPlanEntry, whole_number(entry_text) or 0, user, "plan entry")
         if plan_entry.recipe_id != recipe.id:
             raise HTTPException(status_code=404, detail="No such plan entry")
         if plan_entry.cooked_at is not None:
@@ -295,7 +287,7 @@ def mark_cooked(
     if servings:
         recipe.last_servings = servings
     db.flush()
-    _sync_shopping(db, user.id)
+    sync_shopping(db, user.id)
     return _after_cook(recipe, cook, back)
 
 
@@ -307,11 +299,11 @@ def undo_marked_cook(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    recipe = _owned(db, Recipe, recipe_id, user, "recipe")
+    recipe = owned(db, Recipe, recipe_id, user, "recipe")
     cook = db.get(Cook, cook_id)
     if cook is None or cook.user_id != user.id or cook.recipe_id != recipe.id:
         raise HTTPException(status_code=404, detail="No such cook")
     undo_cook(db, user.id, cook.id)
-    _sync_shopping(db, user.id)
-    target = _safe_next(next_path) if next_path.strip() else f"/recipes/{recipe.id}"
+    sync_shopping(db, user.id)
+    target = safe_next(next_path) if next_path.strip() else f"/recipes/{recipe.id}"
     return RedirectResponse(target, status_code=303)

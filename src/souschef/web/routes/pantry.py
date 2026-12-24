@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -31,6 +30,7 @@ from souschef.core.units import (
     count_noun_measure,
     entry_label,
     format_entry_amount,
+    parse_amount,
     parse_input_unit,
     parse_package_answer,
     resolve_entry,
@@ -183,14 +183,8 @@ def _pantry_note(db: Session, user: User, *, floor: int, cleared: int, staple: i
 
 
 def _floor_amount(quantity: str) -> float:
-    text = quantity.strip()
-    if not text:
-        raise ValueError("Enter a number.")
-    try:
-        value = float(text)
-    except ValueError:
-        raise ValueError("Enter a number.") from None
-    if not math.isfinite(value) or value <= 0:
+    value = parse_amount(quantity)
+    if value <= 0:
         raise ValueError("Amount has to be more than zero.")
     return value
 
@@ -288,20 +282,12 @@ def _record_check(
     shown: str,
     unit: str | None = None,
 ) -> InventoryEvent:
-    text = quantity.strip()
-    if not text:
-        raise ValueError("Enter a number.")
     # The box is prefilled with a display string. Matching that string is a
     # confirm; parsing both and comparing floats would turn a tick into a
     # zero-delta correction.
-    if text == shown.strip():
+    if quantity.strip() and quantity.strip() == shown.strip():
         return confirm_level(db, user.id, ingredient)
-    try:
-        value = float(text)
-    except ValueError:
-        raise ValueError("Enter a number.") from None
-    if not math.isfinite(value):
-        raise ValueError("Enter a number.")
+    value = parse_amount(quantity)
     if value < 0:
         raise ValueError("Amount has to be zero or more.")
     return confirm_level(
@@ -450,12 +436,6 @@ def mark_always_have(
     return RedirectResponse(_with_param(_pantry_url(q), "staple", ingredient.id), status_code=303)
 
 
-def _typed_amount(quantity: float) -> str:
-    if quantity.is_integer():
-        return str(int(quantity))
-    return str(quantity)
-
-
 def _has_package(ingredient: CanonicalIngredient | None) -> bool:
     return bool(ingredient and ingredient.package_qty and ingredient.package_unit)
 
@@ -464,7 +444,7 @@ def _has_package(ingredient: CanonicalIngredient | None) -> bool:
 def add_to_pantry(
     request: Request,
     name: str = Form(...),
-    quantity: float = Form(...),
+    quantity: str = Form(""),
     unit: str = Form(""),
     q: str = Form(""),
     package_qty: str = Form(""),
@@ -479,7 +459,6 @@ def add_to_pantry(
     # Anything else is taken literally and added as a new ingredient -- the user
     # is stating what they have, not asking the catalog for permission.
     clean_name = name.strip()
-    shown_amount = _typed_amount(quantity)
 
     def show(
         message: str = "",
@@ -494,7 +473,7 @@ def add_to_pantry(
             add_open=True,
             add_error=message,
             add_name=name,
-            add_quantity=shown_amount,
+            add_quantity=quantity,
             add_unit=unit,
             package_word=word,
             package_qty=package_qty,
@@ -504,7 +483,11 @@ def add_to_pantry(
 
     if not clean_name:
         return show("Ingredient name is empty.")
-    if quantity <= 0:
+    try:
+        amount = parse_amount(quantity)
+    except InputUnitError as exc:
+        return show(str(exc))
+    if amount <= 0:
         return show("Amount has to be more than zero.")
 
     match = IngredientMatcher(db).match(clean_name)
@@ -542,7 +525,7 @@ def add_to_pantry(
 
     try:
         resolved = resolve_entry(
-            quantity,
+            amount,
             typed,
             package_qty=ingredient.package_qty if ingredient is not None else None,
             package_unit=ingredient.package_unit if ingredient is not None else None,

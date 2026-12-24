@@ -17,6 +17,7 @@ than silently inventing a number.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 
 import pint
@@ -296,6 +297,22 @@ def base_unit_for(unit: str) -> str:
     return BASE_COUNT
 
 
+_MAX_AMOUNT = 1_000_000
+
+
+def parse_amount(text: str) -> float:
+    """A typed amount. ``float`` alone accepts "inf" and "nan", which no page can show."""
+    try:
+        amount = float(text.strip())
+    except ValueError as exc:
+        raise InputUnitError("Amount isn't a number.") from exc
+    if not math.isfinite(amount):
+        raise InputUnitError("Amount isn't a number.")
+    if abs(amount) > _MAX_AMOUNT:
+        raise InputUnitError("That amount is too large.")
+    return amount
+
+
 def parse_package_answer(quantity: str, unit: str) -> tuple[float, str] | None:
     """A package size from the follow-up fields, or None when both are blank."""
     qty_text = (quantity or "").strip()
@@ -304,10 +321,7 @@ def parse_package_answer(quantity: str, unit: str) -> tuple[float, str] | None:
         return None
     if not qty_text or not unit_text:
         raise InputUnitError("Enter an amount and a unit.")
-    try:
-        qty = float(qty_text)
-    except ValueError as exc:
-        raise InputUnitError("Amount isn't a number.") from exc
+    qty = parse_amount(qty_text)
     if qty <= 0:
         raise InputUnitError("Amount has to be more than zero.")
     return qty, canonical_unit(unit_text)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
@@ -23,6 +22,7 @@ from souschef.core.units import (
     InputUnitError,
     NeedsPackage,
     UnitConversionError,
+    parse_amount,
     resolve_entry_unit,
     to_base,
 )
@@ -176,10 +176,10 @@ def _parse_amount_undo(
         quantity: float | None = None
     else:
         try:
-            quantity = float(text)
-        except ValueError:
+            quantity = parse_amount(text)
+        except InputUnitError:
             return None
-        if not math.isfinite(quantity) or quantity < 0:
+        if quantity < 0:
             return None
     return quantity, unit_text, edited == "1"
 
@@ -683,12 +683,11 @@ def add_shopping_item(
         )
 
     parsed: float | None = None
-    text = amount.strip()
-    if text:
+    if amount.strip():
         try:
-            parsed = float(text)
-        except ValueError:
-            return show("Amount isn't a number.")
+            parsed = parse_amount(amount)
+        except InputUnitError as exc:
+            return show(str(exc))
     listing = live_list(db, user.id) or _sync_shopping(db, user.id)
     try:
         item = add_manual_item(
@@ -876,14 +875,11 @@ def amount_check(
     row = _check_of(db, user.id, ingredient_id, CheckKind.AUDIT)
     if row is None:
         return _missing_item(request)
-    text = amount.strip()
     try:
-        parsed = float(text)
-    except ValueError:
-        return _check_amount_error(
-            request, db, user, ingredient_id, "Enter a number.", amount, unit
-        )
-    if not math.isfinite(parsed) or parsed < 0:
+        parsed = parse_amount(amount)
+    except InputUnitError as exc:
+        return _check_amount_error(request, db, user, ingredient_id, str(exc), amount, unit)
+    if parsed < 0:
         return _check_amount_error(
             request, db, user, ingredient_id, "Amount has to be zero or more.", amount, unit
         )
@@ -915,12 +911,11 @@ def edit_shopping_amount(
     item = _item_on_list(db, live_list(db, user.id), item_id)
     if item is None:
         return _missing_item(request)
-    text = amount.strip()
     unit_text = unit.strip()
     try:
-        parsed = float(text)
-    except ValueError:
-        return _amount_error(request, db, user, item.id, "Amount isn't a number.", amount, unit)
+        parsed = parse_amount(amount)
+    except InputUnitError as exc:
+        return _amount_error(request, db, user, item.id, str(exc), amount, unit)
     if parsed <= 0:
         return _amount_error(
             request, db, user, item.id, "Amount has to be more than zero.", amount, unit

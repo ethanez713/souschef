@@ -63,3 +63,6 @@ CLAUDE.local.md
 
 # Vercel CLI
 .vercel/
+
+# Written by scripts/precompile_for_vercel.py during a Vercel build.
+/bytecode/

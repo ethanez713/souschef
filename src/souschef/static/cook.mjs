@@ -1,3 +1,4 @@
+import { serverAnswers } from "/static/list-sync.js";
 import { editAmount, scaleServings } from "./scale.mjs";
 
 var MAX_SERVINGS = 50;
@@ -107,7 +108,25 @@ if (document.querySelector("[data-cook]")) {
   });
   var form = document.getElementById("cook-form");
   if (form) {
-    form.addEventListener("submit", function () {
+    // Posting with no signal would swap this page, and the amounts typed into it, for the
+    // browser's error page.
+    var notice = document.getElementById("cook-offline");
+    var stage = "idle";
+    window.addEventListener("pageshow", function () { stage = "idle"; });
+    form.addEventListener("submit", function (event) {
+      if (stage !== "connected") {
+        event.preventDefault();
+        if (stage !== "idle") return;
+        stage = "asking";
+        serverAnswers(function (url, options) { return fetch(url, options); }).then(function (up) {
+          notice.hidden = up;
+          stage = up ? "connected" : "idle";
+          if (up) form.requestSubmit(event.submitter);
+          else notice.scrollIntoView({ block: "center" });
+        });
+        return;
+      }
+      stage = "sent";
       var state = readState();
       writeState(state);
       // An untouched box is left out, so the pantry loses the exact amount and not the rounded one.

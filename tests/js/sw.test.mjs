@@ -33,10 +33,10 @@ function startWorker(network, cached = {}) {
   });
   return {
     stored,
-    async open(path, { method = "GET" } = {}) {
+    async open(path, { method = "GET", mode = "navigate", referrer = "", headers = {} } = {}) {
       let answer = null;
       listeners.fetch({
-        request: { url: ORIGIN + path, method, mode: "navigate" },
+        request: { url: ORIGIN + path, method, mode, referrer, headers: new Headers(headers) },
         respondWith: (response) => { answer = response; },
       });
       return answer;
@@ -87,11 +87,30 @@ test("a list opened with a message in its address is not kept", async () => {
   assert.equal(await worker.stored.get("/shopping").text(), "milk");
 });
 
-test("any other page goes to the kept list when the server is unreachable", async () => {
-  const worker = startWorker(unreachable, { "/shopping": page("milk") });
-  const answer = await worker.open("/plan");
+const OFFLINE = "/static/offline.html";
+
+test("launching the app with no connection opens the kept list", async () => {
+  const worker = startWorker(unreachable, { "/shopping": page("milk"), [OFFLINE]: page("no connection") });
+  const answer = await worker.open("/");
   assert.equal(answer.status, 302);
   assert.equal(answer.headers.get("location"), "/shopping");
+});
+
+test("a page asked for inside the app never turns into the list", async () => {
+  const kept = { "/shopping": page("milk"), [OFFLINE]: page("no connection") };
+  const worker = startWorker(unreachable, kept);
+  for (const path of ["/recipes", "/plan", "/"]) {
+    const answer = await worker.open(path, { referrer: `${ORIGIN}/shopping` });
+    assert.equal(await answer.text(), "no connection");
+  }
+});
+
+test("the list re-read after a tick is the one kept, and a fragment never is", async () => {
+  const worker = startWorker(() => page("milk ticked"), { "/shopping": page("milk") });
+  assert.equal(await worker.open("/shopping", { mode: "cors", headers: { "HX-Request": "true" } }), null);
+  assert.equal(await worker.stored.get("/shopping").clone().text(), "milk");
+  assert.equal(await (await worker.open("/shopping", { mode: "cors" })).text(), "milk ticked");
+  assert.equal(await worker.stored.get("/shopping").text(), "milk ticked");
 });
 
 test("pages other than the lists are not kept, and a form is left alone", async () => {

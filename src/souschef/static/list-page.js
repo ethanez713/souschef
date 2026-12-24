@@ -150,7 +150,10 @@ function renderOfflineState() {
   renderBanner(root);
   if (reachable === false) {
     root.setAttribute("data-offline", "");
-    controlsNeedingServer(root).forEach((control) => lock(control, OFFLINE_LABEL, true));
+    controlsNeedingServer(root).forEach((control) => {
+      // The long label does not fit where small buttons sit side by side; the banner explains.
+      lock(control, OFFLINE_LABEL, !control.classList.contains("small"));
+    });
   } else {
     root.removeAttribute("data-offline");
   }
@@ -183,6 +186,9 @@ async function refreshShopList() {
     const next = parsed.getElementById("shop-list");
     if (!next) return;
     current.replaceWith(next);
+    const main = document.querySelector("main[data-generated-at]");
+    const fresh = parsed.querySelector("main[data-generated-at]");
+    if (main && fresh) main.dataset.generatedAt = fresh.dataset.generatedAt;
     if (window.htmx) window.htmx.process(next);
     applyTicks(document, readPending(localStorage));
   } catch {
@@ -210,11 +216,13 @@ async function doFlush() {
   const snapshot = readPending(localStorage);
   const ids = Object.keys(snapshot).sort((a, b) => snapshot[a].ts - snapshot[b].ts);
   let posted = false;
+  let unsent = false;
   for (const id of ids) {
     const pending = readPending(localStorage);
     const tick = pending[id];
     if (!tick) continue;
     const status = await postTick(id, tick);
+    if (status === 0) unsent = true;
     const latest = readPending(localStorage);
     const current = latest[id];
     if (!current || current.ts !== tick.ts || !clearedBy(status)) continue;
@@ -222,7 +230,15 @@ async function doFlush() {
     posted = true;
   }
   if (posted) await refreshShopList();
+  if (unsent) reachable = await serverAnswers((url, options) => fetch(url, options));
   renderOfflineState();
+}
+
+// A server slower than the worker waits for is up, but the page on screen is the kept copy.
+function pageIsKeptCopy() {
+  const main = document.querySelector("main[data-generated-at]");
+  const made = main ? new Date(main.dataset.generatedAt).getTime() : NaN;
+  return Date.now() - made > 60_000;
 }
 
 function askCacheLists() {
@@ -249,6 +265,7 @@ async function probe() {
   renderOfflineState();
   if (!reachable) return;
   await flushPending();
+  if (wasReachable === null && pageIsKeptCopy()) await refreshShopList();
   if (wasReachable !== true) askCacheLists();
 }
 
@@ -303,9 +320,14 @@ window.addEventListener("appinstalled", () => {
   keepStored();
 });
 
+let keepTimer = 0;
+
 document.addEventListener("htmx:afterSwap", () => {
   applyTicks(document, readPending(localStorage));
   renderOfflineState();
+  if (!document.querySelector("main[data-generated-at]")) return;
+  clearTimeout(keepTimer);
+  keepTimer = setTimeout(askCacheLists, 1500);
 });
 
 applyTicks(document, readPending(localStorage));
@@ -313,6 +335,7 @@ renderOfflineState();
 keepStored();
 scheduleWake();
 window.addEventListener("online", scheduleWake);
+window.addEventListener("offline", scheduleWake);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") scheduleWake();
 });

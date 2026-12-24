@@ -52,4 +52,15 @@
     var choice = event.target.closest("[data-picker-choice]");
     if (choice) choose(choice);
   });
+
+  document.addEventListener("htmx:sendError", function (event) {
+    var field = event.target.closest && event.target.closest("[data-picker-query]");
+    var results = field && document.querySelector(field.getAttribute("hx-target"));
+    if (!results) return;
+    var note = document.createElement("p");
+    note.className = "meta";
+    note.setAttribute("role", "status");
+    note.textContent = "No connection. Try again when you have signal.";
+    results.replaceChildren(note);
+  });
 })();

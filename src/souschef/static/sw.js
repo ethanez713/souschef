@@ -1,12 +1,14 @@
 // Shell assets are fetched first and kept for offline. Navigations to /shopping and /pantry are
 // network-first, and the latest response is kept, so the installed app can
 // open that list and a read-only pantry when the server is unreachable.
-// No other page is cached; any other navigation that cannot reach the server goes to the
-// cached list, because the app reopens at its start URL (Home) after being killed.
-const SHELL = 'souschef-shell-v18';
+// No other page is cached. The app reopens at its start URL (Home) after being killed, so a
+// launch that cannot reach the server goes to the cached list; a page asked for from inside
+// the app says it needs a connection instead of turning into a different page.
+const SHELL = 'souschef-shell-v19';
+const OFFLINE_PAGE = '/static/offline.html';
 const ASSETS = [
   '/static/app.css', '/static/ds.css', '/static/fonts/fonts.css', '/static/htmx.min.js',
-  '/static/list-sync.js', '/static/list-page.js',
+  '/static/list-sync.js', '/static/list-page.js', OFFLINE_PAGE,
 ];
 const LIST_PATHS = ['/shopping', '/pantry'];
 
@@ -40,9 +42,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (request.mode !== 'navigate') return;
   const listPath = listPathOf(url);
-  event.respondWith(listPath ? networkFirst(request, listPath) : listWhenUnreachable(request));
+  if (request.mode !== 'navigate') {
+    // list-page.js re-reads the whole list after a tick; htmx asks for fragments.
+    const wholePage = url.search === '' && !request.headers.get('HX-Request');
+    if (listPath && wholePage) event.respondWith(fetchAndKeep(request, listPath));
+    return;
+  }
+  if (listPath) event.respondWith(networkFirst(request, listPath));
+  else if (url.pathname === '/' && !request.referrer) event.respondWith(listWhenUnreachable(request));
+  else event.respondWith(offlinePageWhenUnreachable(request));
 });
 
 // `tailscale serve` stays up on the Windows host and answers 502 (504 on a hung upstream) while
@@ -57,12 +66,14 @@ function proxyAnsweredForStoppedServer(response) {
 // as down. The network is only abandoned when there is a cached copy to show instead.
 const HOME_SERVER = /(^|\.)(ts\.net|localhost|127\.0\.0\.1)$/;
 const REACH_TIMEOUT_MS = HOME_SERVER.test(self.location.hostname) ? 3000 : 8000;
+// The offline page is no substitute for the page asked for, so a slow server gets longer.
+const PAGE_TIMEOUT_MS = 10000;
 
-function fetchOrGiveUp(request, init, hasFallback) {
+function fetchOrGiveUp(request, init, hasFallback, timeout = REACH_TIMEOUT_MS) {
   if (!hasFallback) return fetch(request, init);
   let timer;
   const giveUp = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('server unreachable')), REACH_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error('server unreachable')), timeout);
   });
   return Promise.race([fetch(request, init), giveUp]).finally(() => clearTimeout(timer));
 }
@@ -78,6 +89,28 @@ async function listWhenUnreachable(request) {
     if (!haveList) throw err;
   }
   return haveList ? Response.redirect('/shopping', 302) : response;
+}
+
+async function offlinePageWhenUnreachable(request) {
+  const cache = await caches.open(SHELL);
+  const offline = await cache.match(OFFLINE_PAGE);
+  let response = null;
+  try {
+    response = await fetchOrGiveUp(request, undefined, Boolean(offline), PAGE_TIMEOUT_MS);
+    if (!proxyAnsweredForStoppedServer(response)) return response;
+  } catch (err) {
+    if (!offline) throw err;
+  }
+  return offline || response;
+}
+
+async function fetchAndKeep(request, cacheKey) {
+  const response = await fetch(request);
+  if (response.ok) {
+    const cache = await caches.open(SHELL);
+    await cache.put(cacheKey, response.clone()).catch(() => {});
+  }
+  return response;
 }
 
 // Pages link assets as app.css?v=<version>. Fetch first so a new version is never

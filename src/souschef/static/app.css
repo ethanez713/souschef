@@ -352,6 +352,7 @@ dialog.sheet.sheet-stay[open] {
 .sheet-need { margin: 0 0 var(--sp-4); color: var(--text-muted); font-size: var(--fs-body-sm); }
 .sheet-actions { display: flex; flex-direction: column; gap: var(--sp-3); }
 .sheet-actions form { margin: 0; }
+.note + .sheet-actions { margin-top: var(--sp-4); }
 .sheet-actions .controls + button { margin-top: var(--sp-2); }
 ul.plain { margin: var(--sp-2) 0 0; padding-left: 1.2em; }
 ul.plain li { margin: var(--sp-1) 0; }
@@ -468,7 +469,8 @@ a:focus-visible {
   .skip, .topbar, .tabbar, .no-print, .actions, .shop-plain, dialog.sheet, .sticky-bar { display: none !important; }
   body { padding: 0 !important; background: white; color: black; }
   main { max-width: none; padding: 0; }
-  .group-head { margin: 8px 0 2px; }
+  .put-away { margin-top: var(--sp-5); }
+.group-head { margin: 8px 0 2px; }
   .shop-row { break-inside: avoid; }
   .shop-item .tick { width: 16px; height: 16px; min-height: 0; }
   .shop-item .tick::before { width: 12px; height: 12px; }

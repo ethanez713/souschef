@@ -74,7 +74,7 @@
   <input type="hidden" name="q" value="{{ query }}">
   {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
   {% set trail %}
-    <input class="qty" name="quantity" type="number" step="any" inputmode="decimal" required
+    <input class="qty" name="quantity" type="number" step="any" min="0" inputmode="decimal" required
            value="{{ shown }}" aria-label="{{ ingredient.name }} ({{ label }})">
     <span class="qty-unit" title="{{ label }}">{{ label }}</span>
     <button class="iconbtn bare" type="submit" aria-label="Save {{ ingredient.name }}">{{ icon('check', 18) }}</button>
@@ -108,6 +108,12 @@
 {% set floor_unit = v.ingredient|form_unit(floor_basis) %}
 {% set floor_label = v.ingredient|unit_label(floor_basis) %}
 {% call sheet(sheet_id, v.ingredient.name) %}
+{% if show_mark %}
+<p class="note">{{ mark }}
+  {% if status == 'probably gone' %}Bought a while ago, so it may have gone off.
+  {% else %}This amount is a guess: it has been a while, or a few meals, since you checked.{% endif %}
+  If the amount is right, tap the tick beside it.</p>
+{% endif %}
 <div class="sheet-actions">
   <form method="post" action="/pantry/{{ v.ingredient.id }}/discard"
         hx-post="/pantry/{{ v.ingredient.id }}/discard" hx-target="#pantry-list" hx-swap="innerHTML">
@@ -127,7 +133,7 @@
       <span class="floor-unit">{{ floor_label }}</span>
       <button type="submit">Save</button>
     </div>
-    <button class="block" type="submit" name="clear" value="1">Clear</button>
+    {% if floor_shown %}<button class="block" type="submit" name="clear" value="1">Remove the minimum</button>{% endif %}
   </form>
   <form method="post" action="/pantry/{{ v.ingredient.id }}/staple"
         hx-post="/pantry/{{ v.ingredient.id }}/staple" hx-target="#pantry-list" hx-swap="innerHTML">

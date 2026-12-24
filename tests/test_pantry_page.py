@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1023,3 +1023,75 @@ def test_pantry_set_level_stores_base_grams_from_the_entry_unit(
     stored = pantry_row(seeded_session, web_user, "chicken thigh")
     assert stored is not None
     assert stored.quantity == pytest.approx(250)
+
+
+def test_one_tick_saves_every_amount_typed_and_one_undo_takes_them_all_back(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    foods = [ing(seeded_session, name) for name in ("spaghetti", "white rice", "yellow onion")]
+    for food in foods:
+        record_event(seeded_session, web_user.id, food, reason=EventReason.PURCHASE, delta=1000)
+    seeded_session.commit()
+    pasta, rice, onion = foods
+    before = {v.ingredient.id: v.quantity for v in pantry_view(seeded_session, web_user.id)}
+
+    saved = signed_in.post(
+        f"/pantry/{pasta.id}/check",
+        data={"quantity": "0", "shown": "9", "also": [f"{rice.id}|0|g", f"{onion.id}|2|onion"]},
+    )
+    page = signed_in.get(saved.headers["location"]).text
+    seeded_session.expire_all()
+    levels = {
+        v.ingredient.id: v.quantity
+        for v in pantry_view(seeded_session, web_user.id, include_empty=True)
+    }
+    assert levels[pasta.id] == levels[rice.id] == 0
+    assert 0 < levels[onion.id] < before[onion.id]
+    assert "Saved 3 amounts" in page
+
+    action = re.search(r'action="(/pantry/undo/\d+)"', page)
+    assert action is not None
+    others = re.findall(r'name="also" value="(\d+)"', page)
+    assert len(others) == 2
+    signed_in.post(action.group(1), data={"also": others})
+    seeded_session.expire_all()
+    after = {v.ingredient.id: v.quantity for v in pantry_view(seeded_session, web_user.id)}
+    assert after == pytest.approx(before)
+
+
+def test_one_bad_amount_saves_none_and_names_the_food(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    rice = ing(seeded_session, "white rice")
+    pasta = ing(seeded_session, "spaghetti")
+    refused = signed_in.post(
+        f"/pantry/{pasta.id}/check",
+        data={"quantity": "1", "shown": "", "also": [f"{rice.id}|-4|g"]},
+    )
+    assert refused.status_code == 400
+    assert "white rice: Amount has to be zero or more." in refused.text
+    assert ledger(seeded_session, web_user, pasta) == []
+
+
+def test_adding_with_nothing_chosen_keeps_the_form_open(signed_in: TestClient) -> None:
+    refused = signed_in.post("/pantry/add", data={"quantity": "1", "again": "1"})
+    assert refused.status_code == 400
+    assert "Choose an ingredient first." in refused.text
+    assert 'id="pantry-add"' in refused.text
+
+
+def test_the_item_sheet_explains_its_mark_and_only_removes_a_minimum_that_is_set(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken thigh")
+    record_event(
+        seeded_session, web_user.id, chicken, reason=EventReason.PURCHASE, delta=900,
+        occurred_at=datetime.now(UTC) - timedelta(days=30),
+    )
+    seeded_session.commit()
+    page = signed_in.get("/pantry").text
+    assert "it may have gone off" in page
+    assert "Remove the minimum" not in page
+
+    signed_in.post(f"/pantry/{chicken.id}/floor", data={"quantity": "1", "unit": "lb"})
+    assert "Remove the minimum" in signed_in.get("/pantry").text

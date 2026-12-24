@@ -33,7 +33,7 @@
       </div>
       {{ add_units(unit_choices, 'u', add_unit or '', 'lb / cups / jar' if user.unit_system == 'us' else 'g / ml / jar') }}
       {{ package_size('pkg-qty', 'pkg-unit', package_word, package_caption, package_qty, package_unit, 'oz / lb / cups' if user.unit_system == 'us' else 'g / ml', package_word) }}
-      <button class="block" type="submit" name="again" value="1">Add another</button>
+      <button class="block" type="submit" name="again" value="1">Add, then another</button>
     </form>
   {% endcall %}
 
@@ -41,4 +41,5 @@
     {% include "pantry_list.html" %}
   </div>
 </main>
+<script src="{{ static_url('pantry.js') }}" defer></script>
 {% endblock %}

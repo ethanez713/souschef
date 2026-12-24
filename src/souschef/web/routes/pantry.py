@@ -69,6 +69,9 @@ def _with_param(url: str, key: str, value: object) -> str:
 # always pass; the fuzzy floor only catches typos ("chikn" -> "chicken").
 PANTRY_SEARCH_CUTOFF = 70
 
+# A pantry is a few hundred foods at most, so a longer list of rows is not a real page.
+_MOST_ROWS = 500
+
 # Fridge, freezer, then the cupboard. Out follows these, and is not a location.
 _SECTION_ORDER = ("fridge", "freezer", "pantry", "other")
 
@@ -119,6 +122,19 @@ def _group_pantry(views: list) -> tuple[dict[str, list], list, int]:
         else:
             out.append(view)
     return {name: rows for name, rows in grouped.items() if rows}, out, staples
+
+
+def _stock_changes(db: Session, user: User, changed: str) -> dict | None:
+    """One toast, with one Undo, for every row a single tick saved."""
+    ids = [int(part) for part in changed.split(",") if part.isdigit()][:_MOST_ROWS]
+    changes = [change for event_id in ids if (change := _stock_change(db, user, event_id))]
+    if len(changes) < 2:
+        return changes[0] if changes else None
+    return {
+        "message": f"Saved {len(changes)} amounts",
+        "event_id": changes[0]["event_id"],
+        "fields": [("also", change["event_id"]) for change in changes[1:]],
+    }
 
 
 def _stock_change(db: Session, user: User, event_id: int) -> dict | None:
@@ -196,7 +212,7 @@ def _pantry_page(
     package_qty: str = "",
     package_unit: str = "",
     level_error: str = "",
-    changed: int = 0,
+    changed: str = "",
     floor: int = 0,
     cleared: int = 0,
     staple: int = 0,
@@ -234,7 +250,7 @@ def _pantry_page(
         unit_choices=unit_choices,
         package_caption=package_caption,
         level_error=level_error,
-        change=_stock_change(db, user, changed),
+        change=_stock_changes(db, user, changed),
         note=_pantry_note(db, user, floor=floor, cleared=cleared, staple=staple),
         staples=staples,
         generated_at=page_generated_at(),
@@ -245,7 +261,7 @@ def _pantry_page(
 def pantry_page(
     request: Request,
     q: str = "",
-    changed: int = 0,
+    changed: str = "",
     again: int = 0,
     floor: int = 0,
     cleared: int = 0,
@@ -310,6 +326,17 @@ def _check_error(
     return _pantry_page(request, db, user, q, level_error=message, status_code=status)
 
 
+def _other_rows(also: list[str]) -> list[tuple[int, str, str]]:
+    """``<ingredient id>|<amount>|<unit>`` for each other row typed into before the tick."""
+    rows = []
+    for packed in also[:_MOST_ROWS]:
+        ingredient_id, _, rest = packed.partition("|")
+        amount, _, unit = rest.partition("|")
+        if ingredient_id.isdigit() and amount.strip():
+            rows.append((int(ingredient_id), amount, unit))
+    return rows
+
+
 @router.post("/pantry/{ingredient_id}/check")
 def check_item(
     request: Request,
@@ -319,18 +346,27 @@ def check_item(
     unit: str = Form(""),
     q: str = Form(""),
     next_path: str = Form("", alias="next"),
+    also: list[str] = Form([]),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    ingredient = db.get(CanonicalIngredient, ingredient_id)
-    if ingredient is None:
-        raise HTTPException(status_code=404, detail="No such ingredient")
-    try:
-        event = _record_check(db, user, ingredient, quantity, shown, unit)
-    except (UnitConversionError, ValueError) as exc:
-        return _check_error(request, db, user, q, next_path, str(exc))
+    """Save one row's amount, and with it every other row in ``also`` (see ``pantry.js``)."""
+    rows = [(ingredient_id, quantity, unit), *_other_rows(also)]
+    events: list[InventoryEvent] = []
+    for row_id, amount, row_unit in rows:
+        ingredient = _catalog_ingredient(db, row_id)
+        try:
+            events.append(
+                _record_check(
+                    db, user, ingredient, amount, shown if row_id == ingredient_id else "", row_unit
+                )
+            )
+        except (UnitConversionError, ValueError) as exc:
+            db.rollback()
+            return _check_error(request, db, user, q, next_path, f"{ingredient.name}: {exc}")
     sync_shopping(db, user.id)
-    target = _with_param(_after_pantry_edit(q, next_path), "changed", event.id)
+    changed = ",".join(str(event.id) for event in events)
+    target = _with_param(_after_pantry_edit(q, next_path), "changed", changed)
     return RedirectResponse(target, status_code=303)
 
 
@@ -339,10 +375,12 @@ def undo_pantry_event(
     event_id: int,
     q: str = Form(""),
     next_path: str = Form("", alias="next"),
+    also: list[int] = Form([]),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    if undo_event(db, user.id, event_id) is not None:
+    undone = [undo_event(db, user.id, each) for each in (event_id, *also[:_MOST_ROWS])]
+    if any(event is not None for event in undone):
         sync_shopping(db, user.id)
     return RedirectResponse(_after_pantry_edit(q, next_path), status_code=303)
 
@@ -433,7 +471,7 @@ def _has_package(ingredient: CanonicalIngredient | None) -> bool:
 @router.post("/pantry/add")
 def add_to_pantry(
     request: Request,
-    name: str = Form(...),
+    name: str = Form(""),
     quantity: str = Form(""),
     unit: str = Form(""),
     q: str = Form(""),
@@ -472,7 +510,7 @@ def add_to_pantry(
         )
 
     if not clean_name:
-        return show("Ingredient name is empty.")
+        return show("Choose an ingredient first.")
     try:
         amount = parse_amount(quantity)
     except InputUnitError as exc:

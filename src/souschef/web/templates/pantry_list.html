@@ -1,7 +1,7 @@
 {% from "icons.html" import icon %}
 {# `with context` so the card's quantity filters see the signed-in user. A bare import does not. #}
 {% from "macros.html" import pantry_card, group_header, row, toast with context %}
-{% if change %}{{ toast(change.message, '/pantry/undo/' ~ change.event_id, q=query, hx_inner='#pantry-list') }}{% elif note %}{{ toast(note) }}{% endif %}
+{% if change %}{{ toast(change.message, '/pantry/undo/' ~ change.event_id, q=query, hx_inner='#pantry-list', undo_fields=change.fields) }}{% elif note %}{{ toast(note) }}{% endif %}
 {% if level_error %}
   <div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ level_error }}</div></div>
 {% endif %}

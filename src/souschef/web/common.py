@@ -32,6 +32,7 @@ from souschef.core.units import (
 )
 from souschef.models import CanonicalIngredient, Cook, EventReason, InventoryEvent, Recipe, User
 from souschef.models.base import Base
+from souschef.models.recipe import MAX_SERVINGS as MAX_SERVINGS
 from souschef.planning.next_step import readiness_chip, recipe_readiness
 from souschef.planning.shopping import build_shopping_list, is_package_count
 from souschef.web.static_files import content_hash
@@ -497,9 +498,6 @@ def _adhoc_units(unit: str) -> tuple[str, str | None]:
     if measure is None:
         return "count", None
     return base_unit_for(measure), unit.strip() or None
-
-
-MAX_SERVINGS = 50
 
 
 def _default_servings(recipe: Recipe) -> int:

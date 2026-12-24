@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -256,6 +257,44 @@ def test_jsonld_prefers_the_recipe_at_the_requested_url() -> None:
     raw = extract_recipe(html, source_url="https://example.com/asked?utm=1")
     assert raw is not None
     assert raw.title == "The one asked for"
+
+
+def _page(**fields: object) -> str:
+    node = {"@type": "Recipe", "name": "Soup", "recipeIngredient": ["1 egg"], **fields}
+    return f'<script type="application/ld+json">{json.dumps(node)}</script>'
+
+
+@pytest.mark.parametrize(
+    ("claimed", "kept"),
+    [
+        ("https://www.example.com/soup", "https://www.example.com/soup"),
+        ("/soup", "https://example.com/soup"),
+        ("javascript:alert(1)", "https://example.com/r/1"),
+        ("https://elsewhere.test/soup", "https://example.com/r/1"),
+        ("http://[broken", "https://example.com/r/1"),
+        ("", "https://example.com/r/1"),
+    ],
+)
+def test_a_page_can_only_name_an_address_on_its_own_site(claimed: str, kept: str) -> None:
+    raw = extract_recipe(_page(url=claimed), source_url="https://example.com/r/1")
+    assert raw is not None
+    assert raw.source_url == kept
+
+
+def test_a_recipe_without_a_url_does_not_displace_the_one_asked_for() -> None:
+    other = _page(name="Related")
+    asked = _page(name="Asked", url="https://example.com/asked")
+    raw = extract_recipe(other + asked, source_url="https://example.com/asked")
+    assert raw is not None
+    assert raw.title == "Asked"
+
+
+@pytest.mark.parametrize("claimed", ["250 cookies", "0", "9" * 30])
+def test_a_yield_the_form_would_refuse_is_not_a_serving_count(claimed: str) -> None:
+    raw = extract_recipe(_page(recipeYield=claimed, totalTime=f"PT{'9' * 30}M"))
+    assert raw is not None
+    assert raw.servings is None
+    assert raw.total_minutes is None
 
 
 def test_parses_quantity_unit_and_name() -> None:

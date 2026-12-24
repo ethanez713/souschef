@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from souschef.models.ingredient import CanonicalIngredient
 
 
+MAX_SERVINGS = 50
+MAX_MINUTES = 10_000
+
+
 class RecipeSource(enum.StrEnum):
     MANUAL = "manual"
     URL = "url"  # generic site via recipe-scrapers

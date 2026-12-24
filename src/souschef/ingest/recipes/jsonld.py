@@ -18,7 +18,9 @@ import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
+
+from souschef.models.recipe import MAX_MINUTES, MAX_SERVINGS
 
 _ISO_DURATION = re.compile(
     r"P(?:(?P<days>\d+)D)?(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?)?"
@@ -39,6 +41,14 @@ class RawRecipe:
     description: str | None = None
     source_url: str | None = None
     external_id: str | None = None
+
+    def __post_init__(self) -> None:
+        # "Makes 250" is a yield, not a head count, and neither number is worth a
+        # recipe the edit form would refuse to save.
+        if self.servings is not None and not 1 <= self.servings <= MAX_SERVINGS:
+            self.servings = None
+        if self.total_minutes is not None and not 1 <= self.total_minutes <= MAX_MINUTES:
+            self.total_minutes = None
 
     @property
     def is_usable(self) -> bool:
@@ -218,6 +228,27 @@ def page_key(url: str | None) -> tuple[str, str] | None:
     return host, parts.path.rstrip("/") or "/"
 
 
+def _own_page_url(claimed: str | None, fetched: str | None) -> str | None:
+    """The page's own address for the recipe, when it is an address on the same site.
+
+    Whatever a page puts in ``url`` becomes the "Original recipe" link, so another
+    site or a scheme such as ``javascript:`` is ignored in favour of what was fetched.
+    """
+    if not claimed:
+        return fetched
+    try:
+        resolved = urljoin(fetched or "", claimed)
+        scheme = urlsplit(resolved).scheme
+    except ValueError:
+        return fetched
+    key, fetched_key = page_key(resolved), page_key(fetched)
+    if scheme not in ("http", "https") or key is None:
+        return fetched
+    if fetched_key is not None and key[0] != fetched_key[0]:
+        return fetched
+    return resolved
+
+
 def extract_recipe(html: str, *, source_url: str | None = None) -> RawRecipe | None:
     """Find the schema.org Recipe for this page. None if absent.
 
@@ -255,7 +286,7 @@ def extract_recipe(html: str, *, source_url: str | None = None) -> RawRecipe | N
                 image_url=_parse_image(node.get("image")),
                 author=_as_text(node.get("author")),
                 description=_as_text(node.get("description")),
-                source_url=own_url or source_url,
+                source_url=_own_page_url(own_url, source_url),
             )
             if recipe.is_usable:
                 found.append((own_url, recipe))

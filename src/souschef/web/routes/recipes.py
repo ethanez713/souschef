@@ -35,6 +35,7 @@ from souschef.models import (
     User,
 )
 from souschef.models.ingredient import AliasSource, IngredientCategory
+from souschef.models.recipe import MAX_MINUTES
 from souschef.planning.suggest import by_surface, probably_gone_ids, suggest
 from souschef.web import auth
 from souschef.web.common import (
@@ -59,7 +60,6 @@ class NameMatchError(ValueError):
 _MAX_TITLE = 300
 _MAX_URL = 1000
 _MAX_LINE = 500
-_MAX_MINUTES = 10_000
 
 
 def _base_unit_for_named_line(unit: str) -> str:
@@ -143,7 +143,7 @@ def _parse_recipe_form(
     total_minutes = None
     if minutes.strip():
         total_minutes = _whole_number(minutes)
-        if total_minutes is None or not 1 <= total_minutes <= _MAX_MINUTES:
+        if total_minutes is None or not 1 <= total_minutes <= MAX_MINUTES:
             return None, "Minutes is a whole number, or leave it blank."
 
     url = source_url.strip()

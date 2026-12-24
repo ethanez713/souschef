@@ -125,7 +125,7 @@ def _cookie_jar(header: str) -> httpx.Cookies:
 def _is_private_host(host: str) -> bool:
     try:
         found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except OSError:
+    except (OSError, UnicodeError):
         return False
     return any(not ipaddress.ip_address(entry[4][0]).is_global for entry in found)
 
@@ -168,7 +168,7 @@ def fetch_html(url: str, *, cookie: str | None = None) -> tuple[str, str]:
                 body += chunk
                 if len(body) > MAX_PAGE_BYTES:
                     raise ImportError_("That page is too large to be a recipe.")
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
         log.warning("Fetch failed for %s: %s", url, exc)
         raise ImportError_(f"Could not reach {url}: {exc}") from exc
 

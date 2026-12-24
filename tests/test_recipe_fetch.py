@@ -170,6 +170,12 @@ def test_a_malformed_address_is_explained(signed_in: TestClient, site: Site, url
     assert seen == []
 
 
+def test_a_host_name_too_long_to_look_up_is_explained(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "no_external", False)
+    with pytest.raises(ImportError_, match="Could not reach"):
+        fetch_html(f"http://{'a' * 70}.test/")
+
+
 def test_absurdly_nested_markup_is_not_a_recipe(
     session: Session, owner: int, site: Site
 ) -> None:

@@ -163,16 +163,21 @@ def apply_pantry(
 def add_restock_candidates(
     session: Session, user_id: int, needs: dict[int, NeedLine]
 ) -> dict[int, NeedLine]:
-    """Add anything sitting below its restock floor, even if unplanned."""
+    """Add anything sitting below its restock floor that no planned meal already buys."""
     rows = session.execute(
         select(PantryItem, CanonicalIngredient)
         .join(CanonicalIngredient, PantryItem.ingredient_id == CanonicalIngredient.id)
-        .where(PantryItem.user_id == user_id, PantryItem.restock_threshold.isnot(None))
+        .where(
+            PantryItem.user_id == user_id,
+            PantryItem.restock_threshold.isnot(None),
+            CanonicalIngredient.is_staple.is_(False),
+        )
     ).all()
 
     known = known_ingredient_ids(session, user_id)
     for item, ingredient in rows:
-        if ingredient.id in needs or ingredient.id not in known:
+        planned = needs.get(ingredient.id)
+        if ingredient.id not in known or (planned is not None and _on_the_list(planned)):
             continue
         if item.quantity >= (item.restock_threshold or 0):
             continue

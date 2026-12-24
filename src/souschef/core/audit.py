@@ -14,8 +14,10 @@ An item earns a place on the checklist only if all three hold:
    and "not enough". If even the pessimistic estimate covers the requirement,
    don't buy and don't ask; if even the optimistic one falls short, buy without
    asking. Only a straddling range makes checking worthwhile.
-3. **We're unsure.** A level confirmed yesterday has a collapsed range and so can
-   never straddle a threshold; no separate confidence cut-off is needed.
+3. **We're unsure, and nobody has just said.** A level counted yesterday has a
+   collapsed range and so can never straddle a threshold. "Have it" leaves a wide
+   range, but it answered this very question, so it stands until something is
+   cooked or bought, or ``ANSWER_STANDS`` runs out.
 
 The score is expected value of information: probability the belief is wrong in a
 way that flips the decision, times the cost of getting it wrong. Both failure
@@ -27,11 +29,13 @@ which is exactly what the user is trying to avoid.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from sqlalchemy.orm import Session
 
 from souschef.config import Settings, get_settings
+from souschef.core.belief import aware
 from souschef.core.inventory import PantryView, pantry_view
 from souschef.models import CanonicalIngredient
 
@@ -39,6 +43,8 @@ from souschef.models import CanonicalIngredient
 # forces a second trip, the other wastes a few dollars and some shelf space.
 COST_OF_SHORTFALL = 3.0
 COST_OF_DUPLICATE = 1.0
+
+ANSWER_STANDS = timedelta(days=7)
 
 
 class AuditReason(StrEnum):
@@ -84,6 +90,17 @@ def _probability_wrong(candidate_low: float, candidate_high: float, required: fl
         return 0.0
     below = (required - candidate_low) / span
     return min(below, 1.0 - below) * 2.0
+
+
+def _just_answered(view: PantryView, threshold: float) -> bool:
+    """The last thing on record is someone saying there is enough of it."""
+    answered, latest = view.item.last_confirmed_at, view.item.belief_at
+    return (
+        latest is not None
+        and aware(latest) == aware(answered)
+        and datetime.now(UTC) - aware(answered) < ANSWER_STANDS
+        and view.quantity >= threshold
+    )
 
 
 def score_candidate(
@@ -148,6 +165,8 @@ def build_audit(
             # seen it is the kind of busywork this feature exists to avoid.
             continue
         candidate = score_candidate(view, required, AuditReason.NEEDED_THIS_WEEK)
+        if _just_answered(view, candidate.threshold):
+            continue
         if candidate.straddles_decision and candidate.score > 0:
             candidates.append(candidate)
 
@@ -159,6 +178,8 @@ def build_audit(
         if not threshold:
             continue
         candidate = score_candidate(view, 0.0, AuditReason.NEAR_RESTOCK)
+        if _just_answered(view, candidate.threshold):
+            continue
         if candidate.straddles_decision and candidate.score > 0:
             candidates.append(candidate)
 

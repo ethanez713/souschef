@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from tests.helpers import ing, shop_item_id
+from tests.helpers import ing, mark, shop_item_id, shown_level
 
 from souschef.core.inventory import physical_of, record_event
 from souschef.core.recipes import save_imported_recipe
@@ -217,3 +217,40 @@ def test_old_stock_the_plan_counts_on_is_asked_about_everywhere(
     signed_in.post(f"/shopping/check/{chicken.id}/need")
     assert "Missing 1: chicken thigh" in signed_in.get("/").text
     assert shop_item_id(signed_in.get("/shopping").text, "chicken thigh")
+
+
+def test_have_it_is_a_guess_that_is_not_asked_about_again_this_week(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    chicken = ing(seeded_session, "chicken thigh")
+    package = to_base(float(chicken.package_qty), chicken.package_unit, physical_of(chicken))
+    _plan(
+        seeded_session, web_user, "Thighs", [f"{package:.0f} g chicken thigh"],
+        "https://example.com/check-guess",
+    )
+    ask = f'action="/shopping/check/{chicken.id}/'
+
+    posted = signed_in.post(f"/shopping/check/{chicken.id}/have")
+    assert "on hand: about" in signed_in.get(posted.headers["location"]).text
+    assert ask not in signed_in.get("/shopping").text
+    assert mark(signed_in.get("/pantry").text, "chicken thigh") == "med"
+
+    shown = shown_level(signed_in.get("/pantry").text, chicken.id)[0]
+    signed_in.post(f"/pantry/{chicken.id}/check", data={"quantity": shown, "shown": shown})
+    assert mark(signed_in.get("/pantry").text, "chicken thigh") is None
+
+
+def test_a_guess_is_asked_about_once_the_answer_is_old(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    rice = ing(seeded_session, "white rice")
+    _plan(seeded_session, web_user, "Rice", ["900 g white rice"], "https://example.com/old-guess")
+    signed_in.post(f"/shopping/check/{rice.id}/have")
+    seeded_session.expire_all()
+    event = _events(seeded_session, web_user.id, rice.id)[0]
+    answered = datetime.now(UTC) - timedelta(days=8)
+    item = seeded_session.scalar(select(PantryItem).where(PantryItem.ingredient_id == rice.id))
+    event.occurred_at = item.belief_at = item.last_confirmed_at = answered
+    seeded_session.commit()
+
+    assert f'action="/shopping/check/{rice.id}/' in signed_in.get("/shopping").text

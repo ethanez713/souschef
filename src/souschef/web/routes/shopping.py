@@ -251,7 +251,7 @@ def _have_toast(db: Session, user: User, have: str, always: str) -> dict | None:
     system, show_alt = viewer_units(user)
     amount = stock_amount(event.resulting_quantity, ingredient, system, show_alt)
     return _toast(
-        f"Marked {ingredient.name} as on hand: {amount}",
+        f"Marked {ingredient.name} as on hand: about {amount}",
         undo=f"/pantry/undo/{event.id}",
         extra_label=extra_label,
         extra_action=extra_action,
@@ -759,6 +759,7 @@ def have_shopping_item(
             ingredient,
             _on_hand_level(ingredient, item.needed_qty),
             note=_HAVE_IT_NOTE,
+            guess=True,
         )
     except (UnitConversionError, ValueError) as exc:
         db.rollback()
@@ -816,6 +817,7 @@ def have_check(
             ingredient,
             _on_hand_level(ingredient, row.needed),
             note=_HAVE_IT_NOTE,
+            guess=True,
         )
     except (UnitConversionError, ValueError) as exc:
         db.rollback()

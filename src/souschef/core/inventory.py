@@ -124,6 +124,10 @@ def half_life_days(mode: TrackingMode, settings: Settings | None = None) -> floa
     return settings.confidence_half_life_bulk_days
 
 
+# Wide enough that the pantry marks the amount as uncertain from the start.
+GUESS_SPREAD = 0.3
+
+
 @dataclass(frozen=True)
 class PantryView:
     """A pantry row with drift applied. What the UI and planner actually read."""
@@ -315,11 +319,13 @@ def set_level(
     *,
     unit: str | None = None,
     note: str | None = None,
+    guess: bool = False,
 ) -> InventoryEvent:
     """Set an absolute level, as when the user corrects an estimate.
 
     Recorded as a MANUAL delta rather than an overwrite so the ledger still
-    explains the jump.
+    explains the jump. ``guess`` is for an amount nobody stated, such as the one
+    pack assumed when the answer was only "have it".
     """
     if quantity < 0:
         raise ValueError("Amount has to be zero or more.")
@@ -334,6 +340,7 @@ def set_level(
         reason=EventReason.MANUAL,
         delta=target - item.quantity,
         level=target,
+        uncertainty=target * GUESS_SPREAD if guess else 0.0,
         note=note or "manual level correction",
     )
 

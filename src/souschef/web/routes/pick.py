@@ -200,10 +200,10 @@ def _recipe_rows(db: Session, user_id: int, recipes: list[Recipe]) -> list[PickR
     today_views = pantry_view(db, user_id)
     today = local_today()
     gone = probably_gone_ids(db, user_id, today_views, today)
-    pantry = {view.ingredient.id: view for view in today_views if view.ingredient.id not in gone}
+    pantry = {view.ingredient.id: view for view in today_views}
     rows: list[PickRow] = []
     for recipe in recipes:
-        suggestion = score_recipe(db, recipe, pantry, today=today)
+        suggestion = score_recipe(db, recipe, pantry, today=today, doubtful=gone)
         rows.append(
             PickRow(
                 id=recipe.id,

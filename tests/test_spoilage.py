@@ -82,7 +82,7 @@ def test_an_explicit_expiry_date_overrides_shelf_life(
     assert _status(seeded_session, owner, chicken) == Freshness.USE_SOON
 
 
-def test_a_recipe_does_not_count_spoiled_stock_as_on_hand(
+def test_a_recipe_asks_about_old_stock_instead_of_counting_on_it(
     seeded_session: Session, owner: int
 ) -> None:
     chicken = _bought(seeded_session, owner, "chicken breast", days_ago=21)
@@ -98,11 +98,12 @@ def test_a_recipe_does_not_count_spoiled_stock_as_on_hand(
     seeded_session.flush()
 
     stale = suggest(seeded_session, owner, today=TODAY)[0]
-    assert [m.ingredient.id for m in stale.missing] == [chicken.id]
+    assert stale.missing == []
+    assert [food.id for food in stale.to_check] == [chicken.id]
 
     _item(seeded_session, owner, chicken).last_confirmed_at = _at(0)
     fresh = suggest(seeded_session, owner, today=TODAY)[0]
-    assert fresh.missing == []
+    assert fresh.to_check == []
 
 
 def test_home_and_pantry_name_what_is_probably_gone(

@@ -193,3 +193,27 @@ def test_a_stale_buy_line_for_unknown_stock_is_not_shown_or_counted(
     assert f'action="/shopping/check/{chicken.id}/need"' in page
     assert 'action="/shopping/item/' not in page
     assert '<span class="num">0</span> to get' in page
+
+
+def test_old_stock_the_plan_counts_on_is_asked_about_everywhere(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    _plan(
+        seeded_session, web_user, "Thighs", ["1 pound chicken thighs"],
+        "https://example.com/old-thighs",
+    )
+    chicken = ing(seeded_session, "chicken thigh")
+    record_event(
+        seeded_session, web_user.id, chicken, reason=EventReason.PURCHASE, delta=907,
+        occurred_at=datetime.now(UTC) - timedelta(days=30),
+    )
+    seeded_session.commit()
+
+    assert "Check 1: chicken thigh" in signed_in.get("/").text
+    page = signed_in.get("/shopping").text
+    asked = page.split('id="check-first"', 1)[1]
+    assert "need 1 lb · have 2 lb? · for Thighs" in asked
+
+    signed_in.post(f"/shopping/check/{chicken.id}/need")
+    assert "Missing 1: chicken thigh" in signed_in.get("/").text
+    assert shop_item_id(signed_in.get("/shopping").text, "chicken thigh")

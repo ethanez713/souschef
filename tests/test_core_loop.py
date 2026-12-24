@@ -647,7 +647,7 @@ def test_readiness_names_unidentified_lines_and_ignores_optional_ones(
         ],
     )
     assert score_recipe(seeded_session, two, pantry).reason == (
-        "You have everything named · 2 needs naming"
+        "You have everything named · 2 need naming"
     )
 
     short = _recipe(

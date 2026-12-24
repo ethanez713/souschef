@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from souschef.core.cooking import cooked_on
 from souschef.core.inventory import pantry_view
 from souschef.db import get_db
 from souschef.models import MealPlanEntry, MealSlot, Recipe, User
@@ -49,8 +50,8 @@ def _score_planned(
 ) -> Suggestion:
     views = pantry_view(db, user_id)
     gone = probably_gone_ids(db, user_id, views, today)
-    pantry = {view.ingredient.id: view for view in views if view.ingredient.id not in gone}
-    return score_recipe(db, recipe, pantry, today=today, servings=servings)
+    pantry = {view.ingredient.id: view for view in views}
+    return score_recipe(db, recipe, pantry, today=today, servings=servings, doubtful=gone)
 
 
 def render_home(
@@ -127,6 +128,8 @@ def render_home(
         )
     )
 
+    cook = cooked_on(db, user.id, today) if tonight is None else None
+    eaten = db.get(Recipe, cook.recipe_id) if cook is not None else None
     tonight_readiness = None
     offer = None
     offer_readiness = None
@@ -137,7 +140,7 @@ def render_home(
             scored.unidentified,
             [item.name for item in scored.to_check],
         )
-    elif tonight is None:
+    elif tonight is None and eaten is None:
         ranked = suggest(db, user.id, limit=1, today=today)
         if ranked and ranked[0].surface in (Surface.COOK_NOW, Surface.NEARLY_THERE):
             offer = ranked[0]
@@ -154,6 +157,7 @@ def render_home(
         today=today,
         tonight=tonight,
         tonight_readiness=tonight_readiness,
+        eaten=eaten,
         offer=offer,
         offer_readiness=offer_readiness,
         step=step,

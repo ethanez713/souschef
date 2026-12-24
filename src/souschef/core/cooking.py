@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from souschef.config import local_date
+from souschef.core.belief import aware
 from souschef.core.inventory import consume_for_recipe, live_events, void_events
 from souschef.models import Cook, InventoryEvent, MealPlanEntry, Recipe
 
@@ -55,6 +57,18 @@ def record_cook(
             plan_entry.servings = servings
     session.flush()
     return cook
+
+
+def cooked_on(session: Session, user_id: int, day: date) -> Cook | None:
+    """The kitchen's latest standing cook on a local calendar day."""
+    latest = session.scalar(
+        select(Cook)
+        .where(Cook.user_id == user_id, Cook.undone_at.is_(None))
+        .order_by(Cook.cooked_at.desc(), Cook.id.desc())
+    )
+    if latest is None or local_date(aware(latest.cooked_at)) != day:
+        return None
+    return latest
 
 
 def undo_cook(session: Session, user_id: int, cook_id: int) -> Cook | None:

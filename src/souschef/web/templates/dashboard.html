@@ -30,6 +30,9 @@
           <a class="btn" href="/plan">Change</a>
         </div>
       {% endif %}
+    {% elif eaten %}
+      <a class="tonight-title" href="/recipes/{{ eaten.id }}">{{ eaten.title }}</a>
+      <p class="tonight-ready good">Cooked today</p>
     {% else %}
       <p class="tonight-empty">Nothing planned tonight</p>
       {% if offer %}

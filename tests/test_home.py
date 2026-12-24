@@ -69,14 +69,14 @@ def _state(
         ),
         pytest.param(
             _state(2, 1, 1, 4, 3),
-            "Check 1 level before you shop",
+            "Check 1 thing before you shop",
             "/shopping#check-first",
             "search",
             id="one level to check wins over shop and basket",
         ),
         pytest.param(
             _state(2, 1, 4, 2, 9),
-            "Check 4 levels before you shop",
+            "Check 4 things before you shop",
             "/shopping#check-first",
             "search",
             id="several levels to check",
@@ -137,8 +137,8 @@ def test_next_step_first_match(
     ("missing", "unidentified", "to_check", "text", "tone"),
     [
         ([], 0, [], "Ready to cook", "good"),
-        ([], 1, [], "Ready to cook · 1 needs naming", "good"),
-        ([], 2, [], "Ready to cook · 2 needs naming", "good"),
+        ([], 1, [], "1 needs naming", "warn"),
+        ([], 2, [], "2 need naming", "warn"),
         (["garlic"], 0, [], "Missing 1: garlic", "warn"),
         (["garlic", "onion"], 1, [], "Missing 2: garlic, onion · 1 needs naming", "warn"),
         (["a", "b", "c"], 0, [], "Missing 3: a, b, c", "warn"),
@@ -147,7 +147,7 @@ def test_next_step_first_match(
             ["a", "b", "c", "d", "e"],
             2,
             [],
-            "Missing 5: a, b, c +2 more · 2 needs naming",
+            "Missing 5: a, b, c +2 more · 2 need naming",
             "warn",
         ),
         ([], 0, ["rice", "cream"], "Check 2: rice, cream", "warn"),
@@ -375,7 +375,8 @@ def test_an_unidentified_line_stays_on_the_readiness(
     page = signed_in.get("/").text
 
     assert _cook_anchors(page) == [(f"/recipes/{recipe.id}/cook?entry={entry.id}", "Cook")]
-    assert "Ready to cook · 1 needs naming" in page
+    assert "1 needs naming" in page
+    assert "Ready to cook" not in page
     _no_old_home(page)
 
 
@@ -390,7 +391,7 @@ def _step_from_shopping(shop_html: str) -> str | None:
     )
     if audit and to_get:
         n = int(audit.group(1))
-        noun = "level" if n == 1 else "levels"
+        noun = "thing" if n == 1 else "things"
         return f"Check {n} {noun} before you shop"
     if to_get:
         return f"Shop: {to_get} to get"
@@ -495,3 +496,22 @@ def test_a_check_posted_from_home_returns_there(
     )
     assert escaped.headers["location"].startswith("/?changed=")
     assert "example.com" not in escaped.headers["location"]
+
+
+def test_after_dinner_home_says_what_was_cooked_and_offers_nothing(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = _recipe(seeded_session, web_user, "Named Pasta", ["1 pound spaghetti"])
+    record_event(
+        seeded_session, web_user.id, ing(seeded_session, "spaghetti"),
+        reason=EventReason.PURCHASE, delta=2000,
+    )
+    entry = _plan(seeded_session, web_user, recipe, date.today())
+    seeded_session.commit()
+    signed_in.post(f"/recipes/{recipe.id}/cooked", data={"entry_id": entry.id})
+
+    page = signed_in.get("/").text
+
+    assert "Cooked today" in page
+    assert "Nothing planned tonight" not in page
+    assert _cook_anchors(page) == []

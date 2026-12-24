@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from souschef.core.belief import aware
-from souschef.core.inventory import pantry_view
+from souschef.core.inventory import known_ingredient_ids, pantry_view
 from souschef.core.recipes import (
     LineNameError,
     RequirementSet,
@@ -332,7 +332,8 @@ def _recipe_page(
         rows=rows,
         unmatched=unmatched,
         pantry=pantry,
-        gone=gone,
+        doubtful=gone,
+        counted=known_ingredient_ids(db, user.id),
         cooked=cooked,
         notice=notice,
         match_error=match_error,

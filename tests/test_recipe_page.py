@@ -484,9 +484,10 @@ def test_recipe_page_agrees_with_the_list_about_spoiled_stock(
     )
     seeded_session.commit()
 
-    assert "Missing 2" in signed_in.get("/recipes").text
+    assert "Missing 1 · check 1" in signed_in.get("/recipes").text
 
     page = signed_in.get(f"/recipes/{recipe.id}").text
+    assert '<span class="badge warn">Check</span>' in page
     assert "probably gone" not in page.casefold()
     assert "Wrong match" not in page
     assert "have none" in page
@@ -727,3 +728,19 @@ def test_archive_hides_the_recipe_and_undo_restores_it(
     assert seeded_session.get(Recipe, recipe.id).is_archived is False
     assert recipe.title in signed_in.get("/recipes").text
     assert any(item.recipe.id == recipe.id for item in suggest(seeded_session, web_user.id))
+
+
+def test_food_nobody_has_counted_is_a_question_on_the_recipe_page(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    recipe = save_imported_recipe(
+        seeded_session,
+        web_user.id,
+        RawRecipe(title="Uncounted", ingredients=["1 pound spaghetti"], servings=1),
+        source=RecipeSource.MANUAL,
+    )
+    seeded_session.commit()
+    page = signed_in.get(f"/recipes/{recipe.id}").text
+    assert "not counted" in page
+    assert '<span class="badge warn">Check</span>' in page
+    assert "have none" not in page

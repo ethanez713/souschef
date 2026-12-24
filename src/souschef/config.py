@@ -11,7 +11,7 @@ is a key you have given away.
 from __future__ import annotations
 
 import os
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -123,10 +123,14 @@ def get_settings() -> Settings:
     return Settings()
 
 
-def local_today() -> date:
-    """The date in the kitchen, wherever the server is."""
+def local_date(moment: datetime) -> date:
+    """The calendar day a moment falls on in the kitchen, wherever the server is."""
     name = get_settings().timezone
-    return datetime.now(ZoneInfo(name) if name else None).date()
+    return moment.astimezone(ZoneInfo(name) if name else None).date()
+
+
+def local_today() -> date:
+    return local_date(datetime.now(UTC))
 
 
 def ensure_local_secrets() -> list[str]:

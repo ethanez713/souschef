@@ -90,16 +90,16 @@
         hx-post="/shopping/check/{{ ingredient.id }}/have" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
     <button class="btn small" type="submit">Have it</button>
   </form>
-  <form method="post" action="/shopping/check/{{ ingredient.id }}/need" class="inline"
-        hx-post="/shopping/check/{{ ingredient.id }}/need" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
-    <button class="btn small" type="submit">Need it</button>
-  </form>
   {% else %}
   <form method="post" action="/shopping/check/{{ ingredient.id }}/still" class="inline"
         hx-post="/shopping/check/{{ ingredient.id }}/still" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
     <button class="btn small" type="submit">Still right</button>
   </form>
   {% endif %}
+  <form method="post" action="/shopping/check/{{ ingredient.id }}/need" class="inline"
+        hx-post="/shopping/check/{{ ingredient.id }}/need" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
+    <button class="btn small" type="submit">Need it</button>
+  </form>
 {% endset %}
 {% set facts = [] %}
 {% if check.needed > 0 %}{% set _ = facts.append('need ' ~ (check.needed|quantity(ingredient))) %}{% endif %}
@@ -118,16 +118,16 @@
           hx-post="/shopping/check/{{ ingredient.id }}/have" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
       <button class="block primary" type="submit">Have it</button>
     </form>
-    <form method="post" action="/shopping/check/{{ ingredient.id }}/need"
-          hx-post="/shopping/check/{{ ingredient.id }}/need" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
-      <button class="block" type="submit">Need it</button>
-    </form>
     {% else %}
     <form method="post" action="/shopping/check/{{ ingredient.id }}/still"
           hx-post="/shopping/check/{{ ingredient.id }}/still" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
       <button class="block primary" type="submit">Still right</button>
     </form>
     {% endif %}
+    <form method="post" action="/shopping/check/{{ ingredient.id }}/need"
+          hx-post="/shopping/check/{{ ingredient.id }}/need" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
+      <button class="block" type="submit">Need it</button>
+    </form>
     <form method="post" action="/shopping/check/{{ ingredient.id }}/amount"
           hx-post="/shopping/check/{{ ingredient.id }}/amount" hx-target="#shop-list" hx-select="#shop-list" hx-swap="outerHTML">
       <div class="controls">

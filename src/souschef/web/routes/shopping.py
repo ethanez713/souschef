@@ -768,10 +768,10 @@ def have_shopping_item(
 
 
 def _check_of(
-    db: Session, user_id: int, ingredient_id: int, kind: CheckKind
+    db: Session, user_id: int, ingredient_id: int, kind: CheckKind | None = None
 ) -> CheckRow | None:
     for row in _current_checks(db, user_id):
-        if row.ingredient.id == ingredient_id and row.kind == kind:
+        if row.ingredient.id == ingredient_id and kind in (None, row.kind):
             return row
     return None
 
@@ -838,7 +838,7 @@ def need_check(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    row = _check_of(db, user.id, ingredient_id, CheckKind.UNKNOWN)
+    row = _check_of(db, user.id, ingredient_id)
     if row is None:
         return _missing_item(request)
     try:
@@ -876,9 +876,7 @@ def amount_check(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    row = _check_of(db, user.id, ingredient_id, CheckKind.AUDIT) or _check_of(
-        db, user.id, ingredient_id, CheckKind.UNKNOWN
-    )
+    row = _check_of(db, user.id, ingredient_id)
     if row is None:
         return _missing_item(request)
     try:

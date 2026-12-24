@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from souschef.planning.suggest import Suggestion
+from souschef.planning.suggest import Suggestion, need_naming
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ def next_step(state: NextStepState) -> NextStep:
     if state.planned_ahead <= 0:
         return NextStep("Plan this week", "/plan", "calendar-days")
     if state.check_count > 0 and state.to_get > 0:
-        noun = "level" if state.check_count == 1 else "levels"
+        noun = "thing" if state.check_count == 1 else "things"
         label = f"Check {state.check_count} {noun} before you shop"
         return NextStep(label, "/shopping#check-first", "search")
     if state.to_get > 0:
@@ -65,7 +65,8 @@ def readiness_line(
     ``missing`` and ``to_check`` are ingredient names in recipe order. At most
     three are written out; the rest collapse to "+N more". Lines that never
     matched a catalog ingredient are a separate clause, since they have no
-    name to list. A recipe whose only gaps are checks is not ready.
+    name to list. A recipe whose only gaps are checks, or lines nobody has
+    named, is not ready.
     """
     parts: list[str] = []
     tone = "good"
@@ -75,10 +76,10 @@ def readiness_line(
     if to_check:
         parts.append(f"Check {len(to_check)}: {_named(to_check)}")
         tone = "warn"
-    text = " · ".join(parts) if parts else "Ready to cook"
     if unidentified > 0:
-        text += f" · {unidentified} needs naming"
-    return Readiness(text, tone)
+        parts.append(need_naming(unidentified))
+        tone = "warn"
+    return Readiness(" · ".join(parts) or "Ready to cook", tone)
 
 
 def readiness_chip(suggestion: Suggestion) -> str:
@@ -105,5 +106,5 @@ def recipe_readiness(suggestion: Suggestion) -> str:
     if checks:
         clauses.append("check " + _named(checks))
     if unidentified:
-        clauses.append(f"{unidentified} needs naming")
+        clauses.append(need_naming(unidentified))
     return " · ".join(clauses)

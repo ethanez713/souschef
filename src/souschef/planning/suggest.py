@@ -22,6 +22,7 @@ list-maker.
 
 from __future__ import annotations
 
+from collections.abc import Set
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -73,6 +74,10 @@ class MissingIngredient:
         return self.low / self.high if self.high > 0 else 1.0
 
 
+def need_naming(lines: int) -> str:
+    return f"{lines} {'needs' if lines == 1 else 'need'} naming"
+
+
 @dataclass
 class Suggestion:
     recipe: Recipe
@@ -110,7 +115,7 @@ class Suggestion:
         else:
             base = f"Needs {self.missing_count} things"
         if self.unidentified:
-            return f"{base} · {self.unidentified} needs naming"
+            return f"{base} · {need_naming(self.unidentified)}"
         return base
 
 
@@ -147,11 +152,13 @@ def score_recipe(
     today: date | None = None,
     servings: int | None = None,
     known_ids: set[int] | None = None,
+    doubtful: Set[int] = frozenset(),
 ) -> Suggestion:
     """Score one recipe against the current pantry.
 
-    An ingredient with no count is neither on hand nor missing. ``pantry`` may
-    omit empty rows; a known level of zero is still missing, not a check.
+    An ingredient with no count is neither on hand nor missing, and neither is one in
+    ``doubtful``: stock that would cover the recipe if it has not gone off. ``pantry``
+    may omit empty rows; a known level of zero is still missing, not a check.
     """
     today = today or local_today()
     requirements = recipe_requirements(session, recipe, servings=servings)
@@ -179,7 +186,13 @@ def score_recipe(
         else:
             counted = False
 
-        if not counted:
+        in_doubt = (
+            view is not None
+            and req.ingredient.id in doubtful
+            and view.quantity > 0
+            and view.quantity >= req.quantity
+        )
+        if not counted or in_doubt:
             if req.ingredient.id not in seen_checks:
                 seen_checks.add(req.ingredient.id)
                 to_check.append(req.ingredient)
@@ -263,7 +276,7 @@ def score_recipe(
 def probably_gone_ids(
     session: Session, user_id: int, views: list[PantryView], today: date
 ) -> set[int]:
-    """Ingredients whose stock has outlived its shelf life: on the shelf, not to be cooked with."""
+    """Ingredients whose stock has outlived its shelf life: worth a look before relying on it."""
     return {
         ingredient_id
         for ingredient_id, status in freshness_by_ingredient(
@@ -284,7 +297,7 @@ def suggest(
     """Rank one user's library against their pantry."""
     views = pantry_view(session, user_id)
     gone = probably_gone_ids(session, user_id, views, today or local_today())
-    pantry = {v.ingredient.id: v for v in views if v.ingredient.id not in gone}
+    pantry = {v.ingredient.id: v for v in views}
     known = known_ingredient_ids(session, user_id)
 
     query = (
@@ -296,7 +309,9 @@ def suggest(
         query = query.where(Recipe.is_archived.is_(False))
 
     suggestions = [
-        score_recipe(session, recipe, pantry, today=today, known_ids=known)
+        score_recipe(
+            session, recipe, pantry, today=today, known_ids=known, doubtful=gone
+        )
         for recipe in session.scalars(query)
     ]
     suggestions.sort(key=lambda s: s.score, reverse=True)

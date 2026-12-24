@@ -58,7 +58,7 @@ from souschef.models import (
     ShoppingListStatus,
 )
 from souschef.models.planning import ItemSource
-from souschef.planning.suggest import nonoptional_unmatched
+from souschef.planning.suggest import nonoptional_unmatched, probably_gone_ids
 
 DEFAULT_AISLE = "Other"
 NEEDS_NAMING_AISLE = "Needs naming"
@@ -369,10 +369,11 @@ def check_first_rows(
     covers_from: date,
     covers_to: date,
 ) -> list[CheckRow]:
-    """Unknown needs, then known levels whose range straddles the requirement.
+    """Unknown needs, then stock past its shelf life, then levels that straddle the need.
 
-    Unknown rows are every planned ingredient nobody has counted. Audit rows
-    are capped the way ``build_audit`` caps them. Neither is a buy line.
+    Unknown rows are every planned ingredient nobody has counted. Old stock comes before
+    the rest of the audit because the list counts on it, and a fridge that disagrees costs
+    dinner. Audit rows are capped the way ``build_audit`` caps them. None is a buy line.
     """
     needs = apply_pantry(
         session,
@@ -401,9 +402,21 @@ def check_first_rows(
         view.ingredient.id: view
         for view in pantry_view(session, user_id, include_empty=True)
     }
-    audit: list[CheckRow] = []
+    doubtful = probably_gone_ids(session, user_id, list(views.values()), covers_from)
+    audit = [
+        CheckRow(
+            ingredient=line.ingredient,
+            needed=line.needed,
+            kind=CheckKind.AUDIT,
+            driven_by=tuple(line.driven_by),
+            believed=line.have,
+        )
+        for ingredient_id, line in needs.items()
+        if ingredient_id in doubtful and line.known and line.have > 0
+    ]
+    asked = unknown_ids | {row.ingredient.id for row in audit}
     for candidate in build_audit(session, user_id, requirements):
-        if candidate.ingredient.id in unknown_ids:
+        if candidate.ingredient.id in asked:
             continue
         view = views.get(candidate.ingredient.id)
         if view is None or not view.is_known:

@@ -56,6 +56,7 @@ from souschef.planning.shopping import (
 from souschef.web import auth
 from souschef.web.common import horizon, is_htmx, sync_shopping
 from souschef.web.forms import add_form_units, kitchen_unit_message
+from souschef.web.suggested import suggested_changes
 from souschef.web.templating import (
     page_generated_at,
     purchase_qty_text,
@@ -536,6 +537,7 @@ def _render_shopping(
         has_plan=has_plan,
         pending_stock=counts.in_basket,
         check_rows=check_rows,
+        suggested=suggested_changes(db, user.id),
         check_error=check_error,
         check_sure=check_sure,
         check_for=check_for,

@@ -219,6 +219,18 @@ def test_old_stock_the_plan_counts_on_is_asked_about_everywhere(
     assert shop_item_id(signed_in.get("/shopping").text, "chicken thigh")
 
 
+def test_the_check_list_offers_to_let_an_ai_look(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    way_in = 'href="/pantry/suggestions"'
+    assert way_in not in signed_in.get("/shopping").text
+    _plan(
+        seeded_session, web_user, "Thighs", ["1 pound chicken thighs"],
+        "https://example.com/ai-look",
+    )
+    assert way_in in signed_in.get("/shopping").text.split('id="check-first"', 1)[1]
+
+
 def test_have_it_is_a_guess_that_is_not_asked_about_again_this_week(
     signed_in: TestClient, seeded_session: Session, web_user: User
 ) -> None:

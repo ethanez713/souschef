@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Shop · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import add_units, group_header, package_size, picker, row, sheet, sticky_bar, toast %}
+{% from "macros.html" import add_units, group_header, package_size, picker, row, sheet, sticky_bar, suggestions_row, toast %}
 {% set active = 'shopping' %}
 
 {# Restock and hand-added lines are not recipe titles, so they get no "for" line. #}
@@ -170,6 +170,7 @@
     {% if check_rows %}
     <section id="check-first">
       {{ group_header('Check first', check_rows|length) }}
+      {{ suggestions_row(suggested) }}
       {% for check in check_rows %}
         {{ check_row(check) }}
       {% endfor %}

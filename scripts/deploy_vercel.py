@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -136,18 +137,20 @@ def _json(response: httpx.Response) -> dict[str, Any]:
     return body
 
 
-def ensure_project(api: httpx.Client) -> dict[str, Any]:
-    found = api.get(f"/v9/projects/{PROJECT}")
+def ensure_project(
+    api: httpx.Client,
+    name: str = PROJECT,
+    *,
+    framework: str | None = "fastapi",
+    protection: dict[str, str] = LOGIN_FOR_EVERY_URL,
+) -> dict[str, Any]:
+    found = api.get(f"/v9/projects/{name}")
     if found.status_code != 404:
         return _json(found)
     return _json(
         api.post(
             "/v11/projects",
-            json={
-                "name": PROJECT,
-                "framework": "fastapi",
-                "ssoProtection": LOGIN_FOR_EVERY_URL,
-            },
+            json={"name": name, "framework": framework, "ssoProtection": protection},
         )
     )
 
@@ -220,13 +223,19 @@ def set_environment(
         raise DeployError(f"Vercel did not store every setting: {len(result['failed'])} failed")
 
 
-def upload(token: str, project: dict[str, Any]) -> None:
-    """Send what is committed, never the working directory: that holds the local kitchen."""
+def export_commit(folder: str, tree: str = "HEAD", *paths: str) -> None:
+    """Copy what is committed, never the working directory: that holds the local kitchen."""
+    archive = subprocess.run(
+        ["git", "archive", tree, *paths], cwd=REPO_ROOT, check=True, capture_output=True
+    )
+    subprocess.run(["tar", "-x", "-C", folder], input=archive.stdout, check=True)
+
+
+def upload(
+    token: str, project: dict[str, Any], fill: Callable[[str], None] = export_commit
+) -> None:
     with tempfile.TemporaryDirectory() as export:
-        archive = subprocess.run(
-            ["git", "archive", "HEAD"], cwd=REPO_ROOT, check=True, capture_output=True
-        )
-        subprocess.run(["tar", "-x", "-C", export], input=archive.stdout, check=True)
+        fill(export)
         subprocess.run(
             _vercel_cli("deploy", "--prod", "--yes"),
             cwd=export,
@@ -279,8 +288,15 @@ def refuse_strangers(
             _pause(api, project_id, path, answer)
 
 
-def _pause(api: httpx.Client, project_id: str, path: str, answer: str) -> NoReturn:
-    found = f"{path} gave a visitor who was not signed in {answer} instead of Vercel's login"
+def _pause(
+    api: httpx.Client,
+    project_id: str,
+    path: str,
+    answer: str,
+    *,
+    expected: str = "Vercel's login",
+) -> NoReturn:
+    found = f"{path} gave a visitor who was not signed in {answer} instead of {expected}"
     try:
         _json(api.post(f"/v1/projects/{project_id}/pause"))
     except (DeployError, httpx.HTTPError) as exc:

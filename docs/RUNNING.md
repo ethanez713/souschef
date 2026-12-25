@@ -40,6 +40,29 @@ The first run opens a Vercel sign-in and asks for the connection string; both ar
 commit, not the working directory. After the first deploy the hosted kitchen and the local one
 are separate copies, so use one.
 
+### Let an AI app reach the hosted pantry
+
+The connector is a small MCP server that lets Claude, Grok or another AI app list the pantry
+and suggest changes to it. Suggestions wait under **Pantry** until you accept them. It is a
+second Vercel project with its own address, because an AI service cannot pass Vercel's login.
+Anyone can reach that address, and without a token every request is refused.
+
+```bash
+python scripts/deploy_connector.py                    # first time: tokens for Claude and Grok
+python scripts/deploy_connector.py --issue "Le Chat"  # a token for another app
+python scripts/deploy_connector.py --revoke Grok      # that token stops working
+```
+
+Deploy the app itself first, so its tables exist. Each token is a file named after its app in
+`.secrets/connector_tokens/`, and the name is what the pantry shows. Add the printed address
+to the AI app as a custom connector, with a request header `Authorization` set to `Bearer`, a
+space, and the token. An app that only offers an API key can send it as `X-API-Key`.
+
+An AI app that cannot add a connector can still help: **Pantry → Update from an AI chat** has
+instructions to copy into it and a box for its reply.
+
+### The hosted database
+
 Every command below works on the hosted database when `SOUSCHEF_DATABASE_URL` is set for it:
 
 ```bash

@@ -5,7 +5,7 @@
   "regions": ["iad1"],
   "functions": {
     "vercel_app.py": {
-      "excludeFiles": "{.github,docs,migrations,scripts,tests,THIRD_PARTY_LICENSES}/**"
+      "excludeFiles": "{.github,connector,docs,migrations,scripts,tests,THIRD_PARTY_LICENSES}/**"
     }
   }
 }

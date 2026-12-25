@@ -22,8 +22,15 @@ Access control is the network boundary, not a credential:
   `scripts/deploy_vercel.py`, which requires that setting before uploading and pauses the
   project if a signed-out visitor ever reaches the app. Never connect the repo to Vercel's
   git integration or relax the setting; both skip that check.
+- `connector/` is the one thing meant to be reached by strangers, so it is a separate Vercel
+  project holding none of the app, deployed only with `scripts/deploy_connector.py`. Every
+  request without a token gets the same 401 before anything else about it is looked at,
+  health and discovery paths included. Its database role can read stock and add suggestions,
+  and no more (`connector/access.py`); a person accepting a suggestion in the app is what
+  changes the pantry. Don't widen the role, add a tool that writes stock, or give the main
+  app a token route.
 
 `tests/test_app_shell.py` (`test_home_needs_no_cookie`, `test_account_pages_are_gone`) and
 `tests/test_local_setup.py` (`test_serve_refuses_a_non_loopback_host`),
-`tests/test_hosting.py` and `tests/test_deploy_vercel.py` pin this; don't delete or weaken
+`tests/test_hosting.py`, `tests/test_deploy_vercel.py` and `tests/test_connector.py` pin this; don't delete or weaken
 them.

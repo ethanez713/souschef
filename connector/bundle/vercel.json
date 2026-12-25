@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "regions": ["iad1"],
+  "functions": {
+    "api/index.py": { "maxDuration": 20 }
+  },
+  "routes": [
+    {
+      "src": "/(.*)",
+      "missing": [
+        { "type": "header", "key": "authorization" },
+        { "type": "header", "key": "x-api-key" }
+      ],
+      "mitigate": { "action": "deny" }
+    },
+    { "src": "/(.*)", "dest": "/api/index.py" }
+  ]
+}

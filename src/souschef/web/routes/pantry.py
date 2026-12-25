@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from souschef.config import local_today
-from souschef.core.catalog import create_ingredient, find_ingredient
+from souschef.core.catalog import create_ingredient, find_stocked
 from souschef.core.inventory import (
     confirm_level,
     discard_item,
@@ -290,7 +290,7 @@ def _pantry_page(
     by_location, out, staples = _group_pantry(views)
 
     unit_choices, package_caption = add_form_units(
-        db, add_name, add_unit, user.unit_system or "us"
+        find_stocked(db, add_name), add_unit, user.unit_system or "us"
     )
     # A live-search keystroke swaps in only the list; a full navigation renders
     # the page around it.
@@ -706,7 +706,7 @@ def add_to_pantry(
     if amount <= 0:
         return show("Amount has to be more than zero.")
 
-    ingredient = find_ingredient(db, clean_name)
+    ingredient = find_stocked(db, clean_name)
 
     typed = unit
     count_noun = ingredient.count_noun if ingredient is not None else None

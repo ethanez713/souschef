@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from souschef.config import local_today
+from souschef.core.catalog import find_ingredient
 from souschef.core.inventory import (
     confirm_level,
     is_unlikely_amount,
@@ -518,7 +519,7 @@ def _render_shopping(
     copy_groups = _group_aisles(visible, checked_last=True)
     counts = shop_counts(db, user.id, active, checks=check_rows)
     unit_choices, package_caption = add_form_units(
-        db, add_name, add_unit, user.unit_system or "us"
+        find_ingredient(db, add_name), add_unit, user.unit_system or "us"
     )
 
     # htmx 2 does not swap a 4xx, so a refused form would look like a dead button.

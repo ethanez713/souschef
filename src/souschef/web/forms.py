@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from fastapi import Request
-from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 
-from souschef.core.catalog import find_ingredient
 from souschef.core.units import (
     NeedsPackage,
     UnitChip,
@@ -16,6 +14,7 @@ from souschef.core.units import (
     package_caption,
     parse_input_unit,
 )
+from souschef.models import CanonicalIngredient
 
 
 def safe_next(value: str | None) -> str:
@@ -77,10 +76,9 @@ def kitchen_unit_message(exc: UnitConversionError, unit: str) -> str:
 
 
 def add_form_units(
-    db: Session, name: str, posted_unit: str, system: str
+    ingredient: CanonicalIngredient | None, posted_unit: str, system: str
 ) -> tuple[list[UnitChip], str]:
     """Unit chips and the package caption for an add sheet that already names an ingredient."""
-    ingredient = find_ingredient(db, name)
     if ingredient is None:
         return [], ""
     return add_unit_choices(ingredient, posted_unit), package_caption(ingredient, system or "us")

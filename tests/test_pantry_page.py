@@ -25,7 +25,9 @@ from tests.helpers import (
 )
 
 from souschef.core.inventory import get_or_create_item, pantry_view, physical_of, record_event
+from souschef.core.matching import IngredientMatcher
 from souschef.core.units import entry_label, entry_unit, format_entry_amount, to_base
+from souschef.ingest.recipes.parsing import parse_and_match
 from souschef.models import (
     CanonicalIngredient,
     EventReason,
@@ -168,6 +170,21 @@ def test_garlic_added_fresh_lands_in_the_pantry(
         assert pantry_row(seeded_session, web_user, name).location == StorageLocation.PANTRY
     for name in ("carrot", "scallion"):
         assert pantry_row(seeded_session, web_user, name).location == StorageLocation.FRIDGE
+
+
+@pytest.mark.parametrize(("juice", "fruit"), [("orange juice", "orange"), ("lemon juice", "lemon")])
+def test_juice_typed_into_the_pantry_is_not_its_fruit(
+    signed_in: TestClient, seeded_session: Session, web_user: User, juice: str, fruit: str
+) -> None:
+    added = signed_in.post("/pantry/add", data={"name": juice, "quantity": "1", "unit": "l"})
+    assert added.status_code == 303
+    assert pantry_row(seeded_session, web_user, juice).quantity == pytest.approx(1000)
+    assert pantry_row(seeded_session, web_user, fruit) is None
+
+    signed_in.post("/pantry/add", data={"name": juice, "quantity": "500", "unit": "ml"})
+    assert pantry_row(seeded_session, web_user, juice).quantity == pytest.approx(1500)
+    recipe_line = parse_and_match(f"2 tbsp {juice}", IngredientMatcher(seeded_session))
+    assert recipe_line.match.name == fruit
 
 
 def test_an_existing_location_is_left_alone(

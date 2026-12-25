@@ -464,6 +464,11 @@ class IngredientMatcher:
         cleaned = strip_noise(text, self._protected, keep_juice=True)
         return self._hit(normalize(text)) or self._hit(cleaned) or self._as_written(text)
 
+    def match_stocked(self, text: str) -> MatchResult:
+        """Resolve a name typed as food on a shelf: ``match_exact``, except for a juice."""
+        is_juice = not _JUICE.isdisjoint(normalize(text).split())
+        return self.match_label(text) if is_juice else self.match_exact(text)
+
     def _as_written(self, text: str) -> MatchResult:
         written = text.strip().casefold()
         for ingredient_id, name in self._names.items():

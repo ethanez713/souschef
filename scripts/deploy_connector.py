@@ -169,6 +169,15 @@ def fill_bundle(folder: str) -> None:
     base.export_commit(folder, "HEAD:src", *(f"souschef/{name}" for name in SHARED))
 
 
+def stop_if_challenged(response: httpx.Response) -> None:
+    """Vercel's flood protection answers for the site, which then shows nothing about it."""
+    if response.headers.get("x-vercel-mitigated") == "challenge":
+        raise DeployError(
+            "uploaded, but Vercel is challenging this network after too many requests, so "
+            "nothing could be checked. Run this again in an hour"
+        )
+
+
 def is_refusal(path: str, response: httpx.Response) -> bool:
     if path in DASHBOARD_PATHS and response.is_redirect:
         return httpx.URL(response.headers["location"]).host == "vercel.com"
@@ -194,6 +203,7 @@ def refuse_strangers(
             except httpx.TransportError as exc:
                 answer = f"no answer ({exc})"
             else:
+                stop_if_challenged(response)
                 if is_refusal(path, response):
                     break
                 answer = f"a {response.status_code}"
@@ -214,6 +224,7 @@ def check_answers(host: str, token: str) -> None:
             f"https://{host}/mcp", json=message, timeout=60,
             headers={"Authorization": f"Bearer {token}"},
         )
+        stop_if_challenged(response)
         if response.status_code == 200 and not response.json()["result"]["isError"]:
             return
         answer = str(response.status_code)

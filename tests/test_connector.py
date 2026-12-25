@@ -420,6 +420,14 @@ class TestDeploy:
         assert not deploy.is_refusal("/_logs", to("https://vercel.com.evil.example/"))
         assert not deploy.is_refusal("/_src", httpx.Response(200))
 
+    def test_a_flood_challenge_is_not_taken_for_a_refusal(self, deploy: ModuleType) -> None:
+        challenge = httpx.Response(403, headers={"x-vercel-mitigated": "challenge"})
+        with pytest.raises(deploy.DeployError, match="nothing could be checked"):
+            deploy.refuse_strangers(
+                _client(lambda _r: httpx.Response(500)), "prj_1", "c.vercel.app",
+                visitor=_client(lambda _r: challenge),
+            )
+
     def test_tokens_are_long_private_and_revocable(self, deploy: ModuleType) -> None:
         first = deploy.keep_tokens([], [])
         assert list(first) == ["Claude", "Grok"] and len(set(first.values())) == 2

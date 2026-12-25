@@ -13,6 +13,11 @@ from typing import Any
 PLACES = ("fridge", "freezer", "pantry", "other")
 HAVE, GONE = "have", "gone"
 EXAMPLE_SOURCE = "your name, such as Claude"
+COUNT_RULE = (
+    "Use count only for food counted one by one, such as eggs or apples. For a jar, bottle, "
+    "can, bag, tub or bunch, estimate the weight or volume of what is left in it, and put what "
+    "you saw in the note, such as '1 jar, half full'."
+)
 VIDEO_RULE = (
     "In a video, go by how things stand at the end. Food taken out and not put back is gone; "
     "food only held up to show, or out of view, isn't."
@@ -45,12 +50,15 @@ CHANGES_SCHEMA: dict[str, Any] = {
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "maximum": MOST_AMOUNT,
-                "description": "All there is of it, not the change. Leave out if you can't tell.",
+                "description": (
+                    "All there is of it, not the change. A rough estimate is fine. "
+                    "Leave out if you can't tell."
+                ),
             },
             "unit": {
                 "type": "string",
                 "maxLength": LONGEST["unit"],
-                "description": "count, g, kg, oz, lb, ml, l, cups, tbsp or tsp.",
+                "description": f"count, g, kg, oz, lb, ml, l, cups, tbsp or tsp. {COUNT_RULE}",
             },
             "place": {"type": "string", "enum": list(PLACES)},
             "note": {
@@ -145,10 +153,12 @@ def parse_paste(text: str) -> tuple[str, list[Change]]:
             "That is the question for the AI. Send it to the AI with your photo or video, "
             "then paste its reply here."
         )
+    if block is None and '"changes"' in text:
+        raise FormatError("That reply looks cut short. Copy all of it and paste it again.")
     if block is None:
         raise FormatError(
-            "No pantry changes found in that. Paste the AI's whole reply, "
-            "including the part in curly brackets."
+            "No list of food found in that. Paste the AI's whole reply. If it only chatted, "
+            "send it the instructions again."
         )
     return clean_text(block.get("source"), "source") or "AI", parse_changes(block["changes"])
 
@@ -187,8 +197,9 @@ def paste_instructions(foods: list[str]) -> str:
         "then reply with one JSON code block in this form:",
         json.dumps(example, ensure_ascii=False, indent=2),
         "",
-        "- amount is all there is of that food, not the change. Leave it out if you can't tell.",
-        "- unit is count, g, kg, oz, lb, ml, l, cups, tbsp or tsp, never a jar or a bag.",
+        "- amount is all there is of that food, not the change. A rough estimate is fine. "
+        "Leave it out if you can't tell.",
+        f"- unit is count, g, kg, oz, lb, ml, l, cups, tbsp or tsp. {COUNT_RULE}",
         f"- place is {', '.join(PLACES)}.",
         "- status is gone only when I say so or you can see it is empty. "
         "Don't mention food you simply can't see.",

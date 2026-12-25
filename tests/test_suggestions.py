@@ -82,6 +82,10 @@ class TestFormat:
             ("eggs", "have"), ("milk", "have"), ("butter", "gone"),
         ]
 
+    def test_a_reply_that_was_cut_short_says_so(self) -> None:
+        with pytest.raises(FormatError, match="cut short"):
+            parse_paste(_reply({"food": "leeks", "status": "have"})[:-40])
+
     def test_the_question_pasted_back_is_not_an_answer(self) -> None:
         with pytest.raises(FormatError, match="the question for the AI"):
             parse_paste(paste_instructions(["eggs"]))
@@ -257,7 +261,7 @@ class TestReview:
     def test_a_bad_reply_comes_back_to_fix(self, client: TestClient, session: Session) -> None:
         answer = client.post(f"{PAGE}/paste", data={"text": "I see eggs"})
         assert answer.status_code == 400
-        assert "No pantry changes found" in answer.text and "I see eggs" in answer.text
+        assert "No list of food found" in answer.text and "I see eggs" in answer.text
         assert session.scalars(select(PantrySuggestion)).all() == []
 
     def test_another_kitchen_s_suggestions_are_out_of_reach(

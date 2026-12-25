@@ -27,6 +27,7 @@ from typing import Any
 
 import deploy_vercel as base
 import httpx
+import psycopg
 from deploy_vercel import DeployError
 from sqlalchemy import make_url
 from sqlalchemy.exc import SQLAlchemyError
@@ -69,7 +70,7 @@ def main() -> int:
     try:
         deploy(issue=args.issue, revoke=args.revoke)
     except (
-        DeployError, access.AccessError, SQLAlchemyError, httpx.HTTPError,
+        DeployError, access.AccessError, SQLAlchemyError, psycopg.Error, httpx.HTTPError,
         subprocess.CalledProcessError,
     ) as exc:
         print(f"Deploy failed: {exc}", file=sys.stderr)
@@ -156,6 +157,9 @@ def prepare_role() -> str:
     url = access.as_connector(make_url(owner), password)
     os.environ[store.DATABASE_URL] = url
     store.read_pantry()
+    with psycopg.connect(url, connect_timeout=10) as db:
+        db.execute(store.SUGGEST, ("deploy check", "nothing", "gone", None, None, None, None))
+        db.rollback()
     return url
 
 

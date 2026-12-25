@@ -885,7 +885,7 @@ def test_adding_answers_with_an_undoable_toast(
 def test_an_undo_of_someone_elses_event_changes_nothing(
     signed_in: TestClient, seeded_session: Session
 ) -> None:
-    other = User(username="someone-else", display_name="x", password_hash="x")
+    other = User(username="someone-else", display_name="x")
     seeded_session.add(other)
     seeded_session.flush()
     eggs = ing(seeded_session, "eggs")

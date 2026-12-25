@@ -194,11 +194,7 @@ def cmd_users(_args: argparse.Namespace) -> int:
             print("No accounts yet.")
             return 0
         for user in users:
-            flags = " ".join(
-                f for f in ("admin" if user.is_admin else "", "" if user.is_active else "disabled")
-                if f
-            )
-            print(f"  {user.id:>3}  {user.username:<24} {flags}")
+            print(f"  {user.id:>3}  {user.username}")
     return 0
 
 

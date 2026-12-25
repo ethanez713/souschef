@@ -41,8 +41,6 @@ class MealPlanEntry(Base, OwnedMixin, TimestampMixin):
 
     servings: Mapped[int] = mapped_column(Integer, default=4)
 
-    # A locked entry survives re-planning; the suggester works around it.
-    is_locked: Mapped[bool] = mapped_column(default=False)
     cooked_at: Mapped[datetime | None] = mapped_column()
     # Set when the cook says the meal didn't happen. The row stays so the week
     # still has a history; nothing is debited.

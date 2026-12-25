@@ -60,8 +60,6 @@ class Recipe(Base, OwnedMixin, TimestampMixin):
     # scoring: the app should favour food you know but not propose it weekly.
     times_cooked: Mapped[int] = mapped_column(Integer, default=0)
     last_cooked_at: Mapped[datetime | None] = mapped_column()
-    rating: Mapped[int | None] = mapped_column(Integer)  # 1-5
-    is_favorite: Mapped[bool] = mapped_column(default=False)
     is_archived: Mapped[bool] = mapped_column(default=False)
 
     notes: Mapped[str | None] = mapped_column(Text)

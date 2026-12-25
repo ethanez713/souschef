@@ -74,7 +74,7 @@ def test_picker_ingredient_empty_query_lists_recents(
     chickpeas = ing(seeded_session, "chickpeas")
     record_event(seeded_session, web_user.id, chicken, reason=EventReason.PURCHASE, delta=100)
     record_event(seeded_session, web_user.id, penne, reason=EventReason.PURCHASE, delta=100)
-    other = User(username="picker-other", display_name="picker-other", password_hash="x")
+    other = User(username="picker-other", display_name="picker-other")
     seeded_session.add(other)
     seeded_session.flush()
     record_event(seeded_session, other.id, chickpeas, reason=EventReason.PURCHASE, delta=100)

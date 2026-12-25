@@ -343,7 +343,7 @@ def test_plan_restore_rejects_a_bad_undo(
 def test_plan_undo_does_not_reveal_another_users_recipe(
     signed_in: TestClient, seeded_session: Session
 ) -> None:
-    other = User(username="someone-else", display_name="x", password_hash="x")
+    other = User(username="someone-else", display_name="x")
     seeded_session.add(other)
     seeded_session.flush()
     recipe = save_imported_recipe(
@@ -643,7 +643,7 @@ def test_the_plan_page_offers_a_move_handle_only_for_an_open_meal(
 def test_a_move_toast_ignores_a_bad_or_foreign_entry(
     signed_in: TestClient, seeded_session: Session
 ) -> None:
-    other = User(username="someone-else", display_name="x", password_hash="x")
+    other = User(username="someone-else", display_name="x")
     seeded_session.add(other)
     seeded_session.flush()
     recipe = save_imported_recipe(
@@ -683,7 +683,7 @@ def test_a_move_toast_ignores_a_bad_or_foreign_entry(
 def test_a_recipe_that_is_not_yours_cannot_be_planned_by_day(
     signed_in: TestClient, seeded_session: Session
 ) -> None:
-    other = User(username="someone-else", display_name="x", password_hash="x")
+    other = User(username="someone-else", display_name="x")
     seeded_session.add(other)
     seeded_session.flush()
     recipe = save_imported_recipe(
@@ -803,7 +803,7 @@ def test_servings_must_be_between_one_and_fifty(
 def test_another_users_plan_entry_servings_cannot_be_edited(
     signed_in: TestClient, seeded_session: Session
 ) -> None:
-    other = User(username="someone-else", display_name="x", password_hash="x")
+    other = User(username="someone-else", display_name="x")
     seeded_session.add(other)
     seeded_session.flush()
     recipe = pasta_recipe(seeded_session, other)

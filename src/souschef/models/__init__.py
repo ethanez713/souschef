@@ -22,12 +22,11 @@ from souschef.models.planning import (
 )
 from souschef.models.recipe import Cook, Recipe, RecipeIngredient, RecipeSource
 from souschef.models.settings import AppSetting, StoredCredential
-from souschef.models.user import Invite, User
+from souschef.models.user import User
 
 __all__ = [
     "AppSetting",
     "Base",
-    "Invite",
     "User",
     "CanonicalIngredient",
     "Cook",

@@ -39,7 +39,7 @@ from souschef.models import (
 def stranger(seeded_session: Session, signed_in: TestClient) -> User:
     """A second account, inserted after the web account so requests do not act as it."""
     assert signed_in is not None
-    user = User(username="stranger", display_name="stranger", password_hash="x")
+    user = User(username="stranger", display_name="stranger")
     seeded_session.add(user)
     seeded_session.commit()
     return user

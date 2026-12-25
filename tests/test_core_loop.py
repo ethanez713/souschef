@@ -1034,7 +1034,6 @@ def test_naming_an_unnamed_row_matches_every_copy_of_the_line(
     stranger = User(
         username="naming-intruder",
         display_name="naming-intruder",
-        password_hash="not-a-usable-hash",
     )
     seeded_session.add(stranger)
     seeded_session.flush()

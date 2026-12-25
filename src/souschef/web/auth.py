@@ -1,6 +1,6 @@
 """The one account every request acts as.
 
-The lowest-id active user owns the kitchen. The first request creates that
+The lowest-id user owns the kitchen. The first request creates that
 account when the database has none.
 """
 
@@ -13,20 +13,12 @@ from sqlalchemy.orm import Session
 from souschef.db import get_db
 from souschef.models import User
 
-# The column is NOT NULL. Nothing checks the value.
-_UNCHECKED_HASH = "!"
-
 
 def sole_user(db: Session) -> User:
-    """Lowest-id active account, created on first use."""
-    user = db.scalar(select(User).where(User.is_active.is_(True)).order_by(User.id))
+    """Lowest-id account, created on first use."""
+    user = db.scalar(select(User).order_by(User.id))
     if user is None:
-        user = User(
-            username="owner",
-            display_name="owner",
-            password_hash=_UNCHECKED_HASH,
-            is_admin=True,
-        )
+        user = User(username="owner", display_name="owner")
         db.add(user)
         db.flush()
     return user

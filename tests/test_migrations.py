@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import os
+from datetime import date
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import URL, create_engine, inspect, select, text
+
+POSTGRES = os.environ.get("SOUSCHEF_TEST_DATABASE_URL", "")
 
 
 @pytest.fixture(autouse=True)
@@ -439,3 +443,90 @@ def test_the_migrations_and_the_models_describe_the_same_tables(tmp_path: Path) 
         differences = compare_metadata(context, Base.metadata)
     engine.dispose()
     assert differences == []
+
+
+def test_dropping_the_account_fields_keeps_the_kitchen(tmp_path: Path) -> None:
+    from sqlalchemy import make_url
+
+    _assert_account_fields_drop_and_return(
+        make_url(f"sqlite+pysqlite:///{tmp_path / 'kitchen.db'}")
+    )
+
+
+@pytest.mark.skipif(not POSTGRES, reason="needs SOUSCHEF_TEST_DATABASE_URL")
+def test_dropping_the_account_fields_keeps_a_hosted_kitchen() -> None:
+    import psycopg
+    from sqlalchemy import make_url
+
+    base = make_url(POSTGRES)
+    name = f"{base.database}_migrated"
+    with psycopg.connect(POSTGRES, autocommit=True) as admin:
+        admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        admin.execute(f'CREATE DATABASE "{name}"')
+    try:
+        _assert_account_fields_drop_and_return(
+            base.set(database=name, drivername="postgresql+psycopg")
+        )
+    finally:
+        with psycopg.connect(POSTGRES, autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def _assert_account_fields_drop_and_return(url: URL) -> None:
+    from sqlalchemy.orm import Session
+
+    from souschef.models import (
+        AppSetting,
+        CanonicalIngredient,
+        IngredientCategory,
+        MealPlanEntry,
+        PantryItem,
+        Recipe,
+        TrackingMode,
+        User,
+    )
+    from souschef.schema import upgrade_schema
+
+    upgrade_schema(url)
+    engine = create_engine(url)
+    with Session(engine) as db:
+        rice = CanonicalIngredient(
+            name="rice", category=IngredientCategory.GRAIN, tracking_mode=TrackingMode.BULK,
+            base_unit="g",
+        )
+        cook = User(username="cook", display_name="Cook")
+        db.add_all([rice, cook, AppSetting(key="household_size", value="3")])
+        db.flush()
+        recipe = Recipe(user_id=cook.id, title="Rice", notes="Less salt next time.")
+        db.add_all([recipe, PantryItem(user_id=cook.id, ingredient_id=rice.id, quantity=750.5)])
+        db.flush()
+        db.add(MealPlanEntry(user_id=cook.id, recipe_id=recipe.id, plan_date=date(2026, 9, 2)))
+        db.commit()
+
+    config = Config("alembic.ini")
+    config.attributes["url"] = url
+    command.downgrade(config, "b1e4c8a07d53")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT is_active FROM app_user")).scalar_one() in (1, True)
+        assert conn.execute(text("SELECT count(*) FROM invite")).scalar_one() == 0
+
+    upgrade_schema(url)
+    inspector = inspect(engine)
+    assert "invite" not in inspector.get_table_names()
+    left = {
+        f"{table}.{column['name']}"
+        for table in ("app_user", "meal_plan_entry", "recipe")
+        for column in inspector.get_columns(table)
+    }
+    assert not left & {
+        "app_user.password_hash", "app_user.is_admin", "app_user.is_active",
+        "app_user.last_login_at", "app_user.session_epoch",
+        "meal_plan_entry.is_locked", "recipe.rating", "recipe.is_favorite",
+    }
+    with Session(engine) as db:
+        assert db.scalar(select(User.username)) == "cook"
+        assert db.scalar(select(PantryItem.quantity)) == 750.5
+        assert db.scalar(select(Recipe.notes)) == "Less salt next time."
+        assert db.scalar(select(MealPlanEntry.plan_date)) == date(2026, 9, 2)
+        assert db.scalar(select(AppSetting.value)) == "3"
+    engine.dispose()

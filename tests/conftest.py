@@ -80,15 +80,13 @@ def session(_schema: None) -> Iterator[Session]:
         db.close()
 
 
-def _make_user(session: Session, username: str, *, is_admin: bool = False):
+def _make_user(session: Session, username: str):
     """Insert an account directly."""
     from souschef.models import User
 
     user = User(
         username=username,
         display_name=username,
-        password_hash="not-a-usable-hash",
-        is_admin=is_admin,
     )
     session.add(user)
     session.flush()
@@ -98,7 +96,7 @@ def _make_user(session: Session, username: str, *, is_admin: bool = False):
 @pytest.fixture
 def user(session: Session):
     """The account that owns whatever a test creates."""
-    return _make_user(session, "tester", is_admin=True)
+    return _make_user(session, "tester")
 
 
 @pytest.fixture
@@ -135,21 +133,19 @@ def client(seeded_session: Session) -> Iterator[TestClient]:
 
 @pytest.fixture
 def signed_in(client: TestClient, seeded_session: Session) -> TestClient:
-    """Ensure the web account exists and is the lowest-id active user."""
+    """Ensure the web account exists and is the lowest-id user."""
     from sqlalchemy import select
 
     from souschef.models import User
 
     existing = seeded_session.scalar(
-        select(User).where(User.is_active.is_(True)).order_by(User.id)
+        select(User).order_by(User.id)
     )
     if existing is None:
         seeded_session.add(
             User(
                 username=WEB_USERNAME,
                 display_name=WEB_USERNAME,
-                password_hash="not-a-usable-hash",
-                is_admin=True,
             )
         )
         seeded_session.commit()
@@ -166,7 +162,7 @@ def web_user(signed_in: TestClient, session: Session):
     session.expire_all()
     user = session.scalar(select(User).where(User.username == WEB_USERNAME))
     assert user is not None
-    lowest = session.scalar(select(User).where(User.is_active.is_(True)).order_by(User.id))
+    lowest = session.scalar(select(User).order_by(User.id))
     assert lowest is not None and lowest.id == user.id
     return user
 

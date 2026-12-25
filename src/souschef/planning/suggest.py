@@ -46,8 +46,6 @@ RECENCY_WINDOW_DAYS = 21
 W_AVAILABILITY = 1.0
 W_EXPIRING = 0.35
 W_FAMILIARITY = 0.20
-W_FAVORITE = 0.15
-W_RATING = 0.10
 W_RECENCY_PENALTY = 0.30
 
 
@@ -240,10 +238,6 @@ def score_recipe(
         score += W_EXPIRING * min(1.0, len(uses_expiring) / 2.0)
     if recipe.times_cooked:
         score += W_FAMILIARITY * min(1.0, recipe.times_cooked / 5.0)
-    if recipe.is_favorite:
-        score += W_FAVORITE
-    if recipe.rating:
-        score += W_RATING * (recipe.rating / 5.0)
 
     if recipe.last_cooked_at is not None:
         last = recipe.last_cooked_at

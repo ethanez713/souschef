@@ -102,7 +102,7 @@ def test_a_kitchen_moves_to_postgres_and_back(switch) -> None:
         switch("")
         assert cmd_init(argparse.Namespace()) == 0
         with session_scope() as db:
-            user = User(username="cook", display_name="Cook", password_hash="!")
+            user = User(username="cook", display_name="Cook")
             db.add(user)
             db.flush()
             rice = db.scalar(

@@ -14,6 +14,7 @@ from tests.helpers import ing
 from souschef.core.inventory import get_or_create_item, pantry_view, set_level
 from souschef.core.suggestion_format import (
     CHANGES_SCHEMA,
+    EXAMPLE_SOURCE,
     MOST_CHANGES,
     Change,
     FormatError,
@@ -75,11 +76,19 @@ def _undo(client: TestClient, page: str) -> None:
 
 class TestFormat:
     def test_the_instructions_show_a_reply_the_app_can_read(self) -> None:
-        source, changes = parse_paste(paste_instructions(["eggs"]))
-        assert source.startswith("your name")
+        question = paste_instructions(["eggs"])
+        _source, changes = parse_paste(question.replace(EXAMPLE_SOURCE, "Claude"))
         assert [(change.food, change.status) for change in changes] == [
             ("eggs", "have"), ("milk", "have"), ("butter", "gone"),
         ]
+
+    def test_the_question_pasted_back_is_not_an_answer(self) -> None:
+        with pytest.raises(FormatError, match="the question for the AI"):
+            parse_paste(paste_instructions(["eggs"]))
+
+    def test_a_whole_chat_yields_the_reply_and_not_the_example(self) -> None:
+        chat = paste_instructions(["eggs"]) + "\n\n" + _reply({"food": "leeks", "status": "have"})
+        assert [change.food for change in parse_paste(chat)[1]] == ["leeks"]
 
     def test_text_is_reduced_to_one_plain_line(self) -> None:
         raw = {"food": " green\n\tonions\x00\u202e ", "status": "have"}

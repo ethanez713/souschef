@@ -12,6 +12,7 @@ from typing import Any
 
 PLACES = ("fridge", "freezer", "pantry", "other")
 HAVE, GONE = "have", "gone"
+EXAMPLE_SOURCE = "your name, such as Claude"
 VIDEO_RULE = (
     "In a video, go by how things stand at the end. Food taken out and not put back is gone; "
     "food only held up to show, or out of view, isn't."
@@ -139,6 +140,11 @@ def parse_paste(text: str) -> tuple[str, list[Change]]:
     if len(text) > LONGEST_PASTE:
         raise FormatError("That is too long to be a pantry reply.")
     block = _block_in(text)
+    if block is None and EXAMPLE_SOURCE in text:
+        raise FormatError(
+            "That is the question for the AI. Send it to the AI with your photo or video, "
+            "then paste its reply here."
+        )
     if block is None:
         raise FormatError(
             "No pantry changes found in that. Paste the AI's whole reply, "
@@ -157,7 +163,11 @@ def _block_in(text: str) -> dict[str, Any] | None:
             found, _end = decoder.raw_decode(text, start)
         except (ValueError, RecursionError):
             found = None
-        if isinstance(found, dict) and "changes" in found:
+        if (
+            isinstance(found, dict)
+            and "changes" in found
+            and found.get("source") != EXAMPLE_SOURCE
+        ):
             return found
         start = text.find("{", start + 1)
     return None
@@ -165,7 +175,7 @@ def _block_in(text: str) -> dict[str, Any] | None:
 
 def paste_instructions(foods: list[str]) -> str:
     example = {
-        "source": "your name, such as Claude",
+        "source": EXAMPLE_SOURCE,
         "changes": [
             {"food": "eggs", "status": HAVE, "amount": 6, "unit": "count", "place": "fridge"},
             {"food": "milk", "status": HAVE, "amount": 2, "unit": "cups", "note": "half a carton"},

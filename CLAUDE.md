@@ -3,6 +3,27 @@
 This file is published with the repo. Personal or machine-specific notes go in the
 gitignored `CLAUDE.local.md`, which Claude Code loads right after it.
 
+## Deploy every finished change
+
+Once a change is committed, pushed and green in CI, put it live without asking:
+
+- `pyrun python scripts/deploy_vercel.py`. It backs up the hosted kitchen, migrates it, and
+  checks the result.
+- `pyrun python scripts/deploy_connector.py` as well, when the change touches `connector/` or
+  anything it imports.
+
+Ask first only when the deploy could lose what a kitchen holds: a migration that drops,
+overwrites or merges stored rows or columns, replacing the hosted database, or a backup that
+failed. The connector's access rules below are not loosened by a deploy.
+
+## A typed name is one whole food
+
+Orange juice is not oranges, and canned, dried, ground, cooked or mashed is usually another food
+than fresh. `match_exact` reads what a person or an AI typed and never drops a word that changes
+the food; `match` reads recipe lines, where "2 cups cooked rice" is rice to buy. When unsure,
+match nothing: asking is cheap and wrong stock is silent. A look-alike people really buy gets
+its own entry in `data/seeds/ingredients.json`, not an alias on its neighbour.
+
 ## No sign-in, ever
 
 SousChef is single-user with no authentication: every request acts as the one account

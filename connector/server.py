@@ -23,7 +23,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from connector import store
-from souschef.core.suggestion_format import CHANGES_SCHEMA, FormatError, parse_changes
+from souschef.core.suggestion_format import (
+    CHANGES_SCHEMA,
+    VIDEO_RULE,
+    FormatError,
+    parse_changes,
+)
 
 TOKENS = "SOUSCHEF_CONNECTOR_TOKENS"
 MOST_BODY_BYTES = 128 * 1024
@@ -61,7 +66,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Leave changes for the person to accept or skip in SousChef. Nothing changes until "
             "they do. Send one entry per food you can identify. Leave out food you can't see: "
-            "not seeing it does not mean it is gone."
+            f"not seeing it does not mean it is gone. {VIDEO_RULE}"
         ),
         "inputSchema": {
             "type": "object",

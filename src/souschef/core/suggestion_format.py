@@ -12,6 +12,10 @@ from typing import Any
 
 PLACES = ("fridge", "freezer", "pantry", "other")
 HAVE, GONE = "have", "gone"
+VIDEO_RULE = (
+    "In a video, go by how things stand at the end. Food taken out and not put back is gone; "
+    "food only held up to show, or out of view, isn't."
+)
 
 MOST_CHANGES = 100
 MOST_WAITING = 300
@@ -178,6 +182,7 @@ def paste_instructions(foods: list[str]) -> str:
         f"- place is {', '.join(PLACES)}.",
         "- status is gone only when I say so or you can see it is empty. "
         "Don't mention food you simply can't see.",
+        f"- {VIDEO_RULE}",
         f"- At most {MOST_CHANGES} changes, one per food, with plain names and no brands.",
     ]
     if foods:

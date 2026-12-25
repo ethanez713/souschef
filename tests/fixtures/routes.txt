@@ -25,6 +25,7 @@ POST /pantry/{ingredient_id}/check
 POST /pantry/{ingredient_id}/discard
 POST /pantry/{ingredient_id}/floor
 POST /pantry/{ingredient_id}/location
+POST /pantry/{ingredient_id}/missing
 POST /pantry/{ingredient_id}/remove
 POST /pantry/{ingredient_id}/staple
 POST /pantry/{ingredient_id}/used

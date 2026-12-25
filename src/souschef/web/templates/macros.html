@@ -156,6 +156,11 @@
   If the amount is right, tap the tick beside it.</p>
 {% endif %}
 <div class="sheet-actions">
+  <form method="post" action="/pantry/{{ v.ingredient.id }}/missing"
+        hx-post="/pantry/{{ v.ingredient.id }}/missing" hx-target="#pantry-list" hx-swap="innerHTML">
+    <input type="hidden" name="q" value="{{ query }}">
+    <button class="block primary" type="submit">{{ 'Out, add to Shop' if on_hand else 'Add to Shop' }}</button>
+  </form>
   {% if on_hand %}{{ used_forms(v, query) }}{% endif %}
   {{ shelf_form(v, query) }}
   <form method="post" action="/pantry/{{ v.ingredient.id }}/floor"

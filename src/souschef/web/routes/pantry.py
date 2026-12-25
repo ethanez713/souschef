@@ -45,6 +45,7 @@ from souschef.core.units import (
 from souschef.db import get_db
 from souschef.models import CanonicalIngredient, EventReason, InventoryEvent, PantryItem, User
 from souschef.models.inventory import StorageLocation
+from souschef.planning.shopping import add_manual_item, live_list
 from souschef.web import auth
 from souschef.web.common import is_htmx, on_hand, sync_shopping
 from souschef.web.forms import add_form_units, adhoc_units, kitchen_unit_message, safe_next
@@ -131,6 +132,27 @@ def _group_pantry(views: list) -> tuple[dict[str, list], list, int]:
     return {name: rows for name, rows in grouped.items() if rows}, out, staples
 
 
+def _listed_name(db: Session, user: User, ingredient_id: int) -> str:
+    listing = live_list(db, user.id) if ingredient_id else None
+    rows = listing.items if listing is not None else []
+    return next(
+        (row.label for row in rows if row.ingredient_id == ingredient_id and not row.is_skipped),
+        "",
+    )
+
+
+def _wanted_change(db: Session, user: User, wanted: int, changed: str, listed: int) -> dict | None:
+    """The toast for "Out, add to Shop". Its Undo puts back the stock, and the list if it grew."""
+    name = _listed_name(db, user, wanted)
+    if not name or not (changed or listed):
+        return None
+    return {
+        "message": f"{name.capitalize()} is on the Shop list",
+        "event_id": int(changed) if changed.isdigit() else 0,
+        "fields": [("listed", listed)] if listed else [],
+    }
+
+
 def _stock_changes(db: Session, user: User, changed: str) -> dict | None:
     """One toast, with one Undo, for every row a single tick saved."""
     ids = [int(part) for part in changed.split(",") if part.isdigit()][:_MOST_ROWS]
@@ -194,7 +216,14 @@ def _floor_note(db: Session, user: User, ingredient_id: int) -> str:
 
 
 def _pantry_note(
-    db: Session, user: User, *, floor: int, cleared: int, staple: int, moved: int
+    db: Session,
+    user: User,
+    *,
+    floor: int,
+    cleared: int,
+    staple: int,
+    moved: int,
+    wanted: int,
 ) -> str:
     """Words for an action that is not a ledger row, so they are not taken from the URL."""
     if floor:
@@ -214,6 +243,8 @@ def _pantry_note(
         )
         if item is not None:
             return f"{item.ingredient.name.capitalize()} is in the {item.location}"
+    if name := _listed_name(db, user, wanted):
+        return f"{name.capitalize()} is already on the Shop list"
     return ""
 
 
@@ -246,6 +277,8 @@ def _pantry_page(
     cleared: int = 0,
     staple: int = 0,
     moved: int = 0,
+    wanted: int = 0,
+    listed: int = 0,
     status_code: int = 200,
 ) -> HTMLResponse:
     views = pantry_view(db, user.id, include_empty=True)
@@ -282,9 +315,10 @@ def _pantry_page(
         add_sure=add_sure,
         level_error=level_error,
         level_sure=level_sure,
-        change=_stock_changes(db, user, changed),
+        change=_wanted_change(db, user, wanted, changed, listed)
+        or _stock_changes(db, user, changed),
         note=_pantry_note(
-            db, user, floor=floor, cleared=cleared, staple=staple, moved=moved
+            db, user, floor=floor, cleared=cleared, staple=staple, moved=moved, wanted=wanted
         ),
         shelves=_SHELVES,
         staples=staples,
@@ -302,6 +336,8 @@ def pantry_page(
     cleared: int = 0,
     staple: int = 0,
     moved: int = 0,
+    wanted: int = 0,
+    listed: int = 0,
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> HTMLResponse:
@@ -316,6 +352,8 @@ def pantry_page(
         cleared=cleared,
         staple=staple,
         moved=moved,
+        wanted=wanted,
+        listed=listed,
     )
 
 
@@ -424,17 +462,29 @@ def check_item(
     return RedirectResponse(target, status_code=303)
 
 
+def _take_off_list(db: Session, user: User, item_id: int) -> bool:
+    listing = live_list(db, user.id)
+    line = next((row for row in listing.items if row.id == item_id), None) if listing else None
+    if line is None:
+        return False
+    line.is_skipped = True
+    db.flush()
+    return True
+
+
 @router.post("/pantry/undo/{event_id}")
 def undo_pantry_event(
     event_id: int,
     q: str = Form(""),
     next_path: str = Form("", alias="next"),
     also: list[int] = Form([]),
+    listed: int = Form(0),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     undone = [undo_event(db, user.id, each) for each in (event_id, *also[:_MOST_ROWS])]
-    if any(event is not None for event in undone):
+    unlisted = _take_off_list(db, user, listed)
+    if unlisted or any(event is not None for event in undone):
         sync_shopping(db, user.id)
     return RedirectResponse(_after_pantry_edit(q, next_path), status_code=303)
 
@@ -499,6 +549,26 @@ def use_stock(
         return RedirectResponse(_pantry_url(q), status_code=303)
     sync_shopping(db, user.id)
     return RedirectResponse(_with_param(_pantry_url(q), "changed", event.id), status_code=303)
+
+
+@router.post("/pantry/{ingredient_id}/missing")
+def mark_missing(
+    ingredient_id: int,
+    q: str = Form(""),
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> Response:
+    """There is none left and more is wanted, whether or not a planned meal needs it."""
+    ingredient = _catalog_ingredient(db, ingredient_id)
+    event = use_share(db, user.id, ingredient, 1.0)
+    listing = sync_shopping(db, user.id)
+    url = _with_param(_pantry_url(q), "wanted", ingredient.id)
+    if event is not None:
+        url = _with_param(url, "changed", event.id)
+    if not _listed_name(db, user, ingredient.id):
+        added = add_manual_item(db, listing, ingredient.name)
+        url = _with_param(url, "listed", added.id)
+    return RedirectResponse(url, status_code=303)
 
 
 @router.post("/pantry/{ingredient_id}/floor")

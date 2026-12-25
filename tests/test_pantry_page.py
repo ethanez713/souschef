@@ -1157,6 +1157,54 @@ def test_food_eaten_outside_a_recipe_comes_off_by_a_tap_or_an_amount(
     assert pantry_row(seeded_session, web_user, "eggs").quantity == 4
 
 
+def _on_shop_list(client: TestClient, name: str) -> bool:
+    return f'aria-label="{name}"' in client.get("/shopping").text
+
+
+def _undo(client: TestClient, page: str) -> None:
+    action = re.search(r'action="(/pantry/undo/\d+)"', page)
+    assert action is not None
+    fields = re.findall(r'name="(\w+)" value="([^"]*)"', _form(page, action[1]))
+    client.post(action[1], data=dict(fields))
+
+
+def test_marking_food_out_empties_it_and_lists_it_and_undo_puts_both_back(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    eggs = ing(seeded_session, "eggs")
+    record_event(seeded_session, web_user.id, eggs, reason=EventReason.PURCHASE, delta=6)
+    seeded_session.commit()
+    assert not _on_shop_list(signed_in, "eggs")
+
+    page = signed_in.post(f"/pantry/{eggs.id}/missing", follow_redirects=True).text
+
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 0
+    assert "Eggs is on the Shop list" in page
+    assert _on_shop_list(signed_in, "eggs")
+
+    _undo(signed_in, page)
+    assert pantry_row(seeded_session, web_user, "eggs").quantity == 6
+    assert not _on_shop_list(signed_in, "eggs")
+
+
+def test_food_already_out_can_be_listed_once(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    eggs = ing(seeded_session, "eggs")
+    record_event(seeded_session, web_user.id, eggs, reason=EventReason.PURCHASE, delta=6)
+    seeded_session.commit()
+    signed_in.post(f"/pantry/{eggs.id}/used", data={"share": "1"})
+    assert not _on_shop_list(signed_in, "eggs")
+
+    page = signed_in.post(f"/pantry/{eggs.id}/missing", follow_redirects=True).text
+    again = signed_in.post(f"/pantry/{eggs.id}/missing", follow_redirects=True).text
+    assert "Eggs is already on the Shop list" in again
+    assert signed_in.get("/shopping").text.count('aria-label="eggs"') == 1
+
+    _undo(signed_in, page)
+    assert not _on_shop_list(signed_in, "eggs")
+
+
 def test_using_more_than_is_there_empties_it_and_nonsense_changes_nothing(
     signed_in: TestClient, seeded_session: Session, web_user: User
 ) -> None:

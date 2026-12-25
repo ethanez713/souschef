@@ -45,6 +45,9 @@
 </header>
 
 {% block content %}{% endblock %}
+{% if request.query_params.get('saved') %}
+<div hx-get="/pantry/saved?{{ {'ids': request.query_params['saved'], 'back': request.url.path}|urlencode }}" hx-trigger="load" hx-swap="outerHTML"></div>
+{% endif %}
 
 <script>
 if ('serviceWorker' in navigator) {

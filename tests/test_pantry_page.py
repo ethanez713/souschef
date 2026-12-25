@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, date, datetime, timedelta
+from html import unescape
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1074,6 +1075,59 @@ def test_one_tick_saves_every_amount_typed_and_one_undo_takes_them_all_back(
     seeded_session.expire_all()
     after = {v.ingredient.id: v.quantity for v in pantry_view(seeded_session, web_user.id)}
     assert after == pytest.approx(before)
+
+
+def test_amounts_saved_on_the_way_out_can_be_undone_on_the_next_page(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    rice = ing(seeded_session, "white rice")
+    pasta = ing(seeded_session, "spaghetti")
+    for food in (rice, pasta):
+        record_event(
+            seeded_session, web_user.id, food, reason=EventReason.PURCHASE, delta=500
+        )
+    seeded_session.commit()
+
+    left = signed_in.post(
+        f"/pantry/{pasta.id}/check",
+        data={"quantity": "1", "unit": "oz", "also": [f"{rice.id}|0|g"], "leaving_to": "/plan"},
+    )
+    assert left.headers["location"].startswith("/plan?saved=")
+    next_page = signed_in.get(left.headers["location"]).text
+    loader = re.search(r'hx-get="(/pantry/saved[^"]+)"', next_page)
+    message = signed_in.get(unescape(loader.group(1))).text
+    assert "Saved 2 amounts" in message and 'name="next" value="/plan"' in message
+
+    undo = re.search(r'action="(/pantry/undo/\d+)"', message).group(1)
+    also = re.findall(r'name="also" value="(\d+)"', message)
+    undone = signed_in.post(undo, data={"also": also, "next": "/plan"})
+    assert undone.headers["location"] == "/plan"
+    seeded_session.expire_all()
+    assert pantry_row(seeded_session, web_user, "spaghetti").quantity == pytest.approx(500)
+    assert pantry_row(seeded_session, web_user, "white rice").quantity == pytest.approx(500)
+
+
+def test_an_unlikely_amount_keeps_the_cook_in_the_pantry(
+    signed_in: TestClient, seeded_session: Session, web_user: User
+) -> None:
+    pasta = ing(seeded_session, "spaghetti")
+    asked = signed_in.post(
+        f"/pantry/{pasta.id}/check",
+        data={"quantity": "900", "unit": "lb", "leaving_to": "/shopping"},
+    )
+    assert asked.status_code == 400
+    assert "Is that right?" in asked.text and "Yes, save it" in asked.text
+
+
+def test_leaving_never_goes_to_another_site(
+    signed_in: TestClient, seeded_session: Session
+) -> None:
+    pasta = ing(seeded_session, "spaghetti")
+    left = signed_in.post(
+        f"/pantry/{pasta.id}/check",
+        data={"quantity": "1", "unit": "lb", "leaving_to": "//evil.example/x"},
+    )
+    assert left.headers["location"].startswith("/?saved=")
 
 
 def test_one_bad_amount_saves_none_and_names_the_food(

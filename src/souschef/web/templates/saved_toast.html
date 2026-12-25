@@ -1,0 +1,2 @@
+{% from "macros.html" import toast %}
+{% if change %}{{ toast(change.message, '/pantry/undo/' ~ change.event_id, return_to=back, undo_fields=change.fields) }}{% endif %}

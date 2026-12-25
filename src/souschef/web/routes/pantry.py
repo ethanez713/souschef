@@ -424,6 +424,7 @@ def check_item(
     q: str = Form(""),
     next_path: str = Form("", alias="next"),
     also: list[str] = Form([]),
+    leaving_to: str = Form(""),
     sure: bool = Form(False),
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
@@ -460,8 +461,26 @@ def check_item(
             )
     sync_shopping(db, user.id)
     changed = ",".join(str(event.id) for event in events)
+    if leaving_to:
+        return RedirectResponse(
+            _with_param(safe_next(leaving_to), "saved", changed), status_code=303
+        )
     target = _with_param(_after_pantry_edit(q, next_path), "changed", changed)
     return RedirectResponse(target, status_code=303)
+
+
+@router.get("/pantry/saved", response_class=HTMLResponse)
+def saved_on_leaving(
+    request: Request,
+    ids: str = "",
+    back: str = "",
+    user: User = Depends(auth.current_user),
+    db: Session = Depends(get_db, scope="function"),
+) -> HTMLResponse:
+    """The Undo for amounts saved by leaving the pantry, shown by whichever page came next."""
+    return render(
+        request, "saved_toast.html", change=_stock_changes(db, user, ids), back=safe_next(back)
+    )
 
 
 def _take_off_list(db: Session, user: User, item_id: int) -> bool:

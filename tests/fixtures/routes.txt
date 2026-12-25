@@ -3,6 +3,7 @@ GET /healthz
 GET /manifest.webmanifest
 GET /pantry
 GET /pantry/add
+GET /pantry/saved
 GET /pantry/suggestions
 GET /pick/ingredient
 GET /pick/recipe

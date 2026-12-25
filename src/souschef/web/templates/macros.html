@@ -73,10 +73,10 @@
   <input type="hidden" name="q" value="{{ query }}">
   {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
   {% set trail %}
-    <input class="qty" name="quantity" type="number" step="any" min="0" inputmode="decimal" required
+    <input class="qty" id="qty-{{ ingredient.id }}" name="quantity" type="number" step="any" min="0" inputmode="decimal" required
            value="{{ shown }}" aria-label="{{ ingredient.name }} ({{ label }})">
     <span class="qty-unit" title="{{ label }}">{{ label }}</span>
-    <button class="iconbtn bare" type="submit" aria-label="Save {{ ingredient.name }}">{{ icon('check', 18) }}</button>
+    <button class="iconbtn bare" id="save-{{ ingredient.id }}" type="submit" aria-label="Save {{ ingredient.name }}">{{ icon('check', 18) }}</button>
   {% endset %}
   {% set title %}{{ ingredient.name }}{% if mark %} {{ mark }}{% endif %}{% endset %}
   {{ row(title, sub=sub, trail=trail, name_sheet=name_sheet) }}
@@ -204,7 +204,7 @@
 <{{ tag }} class="list-row{% if cls %} {{ cls }}{% endif %}"{% if href %} href="{{ href }}"{% elif sheet %} type="button" data-sheet="{{ sheet }}"{% endif %}>
   {%- if lead %}<{{ side }} class="list-row-lead">{{ lead }}</{{ side }}>{% endif -%}
   <span class="list-row-main">
-    {% if open_name %}<button type="button" class="list-row-open" data-sheet="{{ name_sheet }}" aria-haspopup="dialog" aria-controls="{{ name_sheet }}">{% endif %}
+    {% if open_name %}<button type="button" class="list-row-open" id="{{ name_sheet }}-open" data-sheet="{{ name_sheet }}" aria-haspopup="dialog" aria-controls="{{ name_sheet }}">{% endif %}
     <span class="list-row-title">{{ title }}</span>
     {%- if sub %}<span class="list-row-sub">{{ sub }}</span>{% endif -%}
     {% if open_name %}</button>{% endif %}

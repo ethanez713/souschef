@@ -50,6 +50,7 @@ from souschef.web import auth
 from souschef.web.common import is_htmx, on_hand, sync_shopping
 from souschef.web.forms import add_form_units, adhoc_units, kitchen_unit_message, safe_next
 from souschef.web.routes.home import render_home
+from souschef.web.suggested import suggested_changes
 from souschef.web.templating import page_generated_at, render, stock_amount, viewer_units
 from souschef.web.toasts import change_toast, unlikely_amount_question
 
@@ -299,6 +300,7 @@ def _pantry_page(
         template,
         status_code=status_code,
         by_location=by_location,
+        suggested=suggested_changes(db, user.id),
         out=out,
         freshness=freshness,
         query=q,

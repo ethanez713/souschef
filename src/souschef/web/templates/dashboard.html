@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Home · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import day_label, did_you_cook, group_header, row, toast %}
+{% from "macros.html" import day_label, did_you_cook, group_header, row, suggestions_row, toast %}
 {% set active = 'home' %}
 {% block content %}
 <main id="main">
@@ -12,6 +12,7 @@
   {% if change %}{{ toast(change.message, '/pantry/undo/' ~ change.event_id, return_to='/') }}{% endif %}
   {% if cook_toast %}{{ toast(cook_toast.message, cook_toast.undo, return_to=cook_toast.return_to) }}{% endif %}
 
+  {% if suggested.count %}{{ suggestions_row(suggested) }}{% endif %}
   {{ did_you_cook(past_meals, today, '/') }}
 
   {% set use_soon = use_up.uses_expiring[:2]|map(attribute='name')|join(' and ') if use_up else '' %}

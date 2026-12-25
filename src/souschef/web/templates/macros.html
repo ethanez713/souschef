@@ -263,6 +263,13 @@
 </div>
 {%- endmacro %}
 
+{# The way in to what an AI proposed, and to pasting its reply when nothing is waiting. #}
+{% macro suggestions_row(suggested) -%}
+{% set lead %}{{ icon('camera', 18) }}{% endset %}
+{% set trail %}{{ icon('chevron-right', 18) }}{% endset %}
+{{ row(suggested.title, lead=lead, value=suggested.count or '', trail=trail, href='/pantry/suggestions', cls='suggested-row') }}
+{%- endmacro %}
+
 {% macro sticky_bar() -%}
 <div class="sticky-bar">{{ caller() }}</div>
 {%- endmacro %}

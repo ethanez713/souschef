@@ -25,6 +25,7 @@ from souschef.web.routes import (
     recipes,
     settings,
     shopping,
+    suggestions,
 )
 from souschef.web.static_files import ContentTaggedFiles
 from souschef.web.templating import STATIC_DIR, render
@@ -193,6 +194,7 @@ async def validation_page(request: Request, exc: RequestValidationError) -> Resp
 
 
 app.include_router(home.router)
+app.include_router(suggestions.router)
 app.include_router(pantry.router)
 app.include_router(pick.router)
 app.include_router(recipes.router)

@@ -25,6 +25,7 @@ from souschef.planning.suggest import (
 from souschef.web import auth
 from souschef.web.common import PAST_DAYS, horizon
 from souschef.web.routes.shopping import shop_counts
+from souschef.web.suggested import suggested_changes
 from souschef.web.templating import render
 from souschef.web.toasts import change_toast, cook_toast, skip_toast
 
@@ -172,6 +173,7 @@ def render_home(
     return render(
         request,
         "dashboard.html",
+        suggested=suggested_changes(db, user.id),
         past_meals=past_meals,
         today=today,
         tonight=tonight,

@@ -647,3 +647,10 @@ body:has(.sticky-bar) { --dock-sticky-h: var(--sticky-h); }
   .sticky-bar { left: 208px; }
   .toast { left: calc(208px + var(--sp-4)); }
 }
+
+/* ---------- suggested changes ---------- */
+
+.suggested .list-row-trail { gap: var(--sp-1); }
+.suggested .list-row-trail form { margin: 0; }
+.suggested .list-row-trail button { padding: 0 var(--sp-3); }
+.suggested .list-row-sub { white-space: normal; overflow-wrap: anywhere; }

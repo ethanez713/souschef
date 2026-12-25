@@ -3,6 +3,7 @@ GET /healthz
 GET /manifest.webmanifest
 GET /pantry
 GET /pantry/add
+GET /pantry/suggestions
 GET /pick/ingredient
 GET /pick/recipe
 GET /plan
@@ -20,6 +21,11 @@ GET /share
 GET /shopping
 GET /sw.js
 POST /pantry/add
+POST /pantry/suggestions/accept
+POST /pantry/suggestions/paste
+POST /pantry/suggestions/skip
+POST /pantry/suggestions/undo
+POST /pantry/suggestions/{suggestion_id}/accept
 POST /pantry/undo/{event_id}
 POST /pantry/{ingredient_id}/check
 POST /pantry/{ingredient_id}/discard

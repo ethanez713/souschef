@@ -74,7 +74,7 @@ document.addEventListener("click", function (event) {
   if (!text) return;
   var label = button.textContent;
   function finish(ok) {
-    if (ok) { showToast("List copied"); return; }
+    if (ok) { showToast(button.getAttribute("data-copied") || "List copied"); return; }
     button.textContent = "Copy failed";
     setTimeout(function () { button.textContent = label; }, 1500);
   }

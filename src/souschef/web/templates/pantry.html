@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Pantry · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import add_units, package_size, picker, sheet %}
+{% from "macros.html" import add_units, package_size, picker, sheet, suggestions_row %}
 {% set active = 'pantry' %}
 {% block content %}
 <main id="main" data-generated-at="{{ generated_at }}">
@@ -38,6 +38,7 @@
     </form>
   {% endcall %}
 
+  {{ suggestions_row(suggested) }}
   <div id="pantry-list" class="pantry-grid">
     {% include "pantry_list.html" %}
   </div>

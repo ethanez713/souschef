@@ -18,7 +18,12 @@ function startWorker(network, cached = {}) {
   const pathOf = (key) => new URL(typeof key === "string" ? key : key.url, ORIGIN).pathname;
   const cache = {
     match: async (key) => stored.get(pathOf(key))?.clone(),
-    put: async (key, response) => void stored.set(pathOf(key), response),
+    put: async (key, response) => {
+      stored.delete(pathOf(key));
+      stored.set(pathOf(key), response);
+    },
+    keys: async () => [...stored.keys()].map((path) => ({ url: ORIGIN + path })),
+    delete: async (key) => stored.delete(pathOf(key)),
   };
   const listeners = {};
   vm.runInNewContext(SOURCE, {
@@ -99,7 +104,7 @@ test("launching the app with no connection opens the kept list", async () => {
 test("a page asked for inside the app never turns into the list", async () => {
   const kept = { "/shopping": page("milk"), [OFFLINE]: page("no connection") };
   const worker = startWorker(unreachable, kept);
-  for (const path of ["/recipes", "/plan", "/"]) {
+  for (const path of ["/recipes", "/recipes/3", "/plan", "/"]) {
     const answer = await worker.open(path, { referrer: `${ORIGIN}/shopping` });
     assert.equal(await answer.text(), "no connection");
   }
@@ -113,9 +118,31 @@ test("the list re-read after a tick is the one kept, and a fragment never is", a
   assert.equal(await worker.stored.get("/shopping").text(), "milk ticked");
 });
 
-test("pages other than the lists are not kept, and a form is left alone", async () => {
+test("a recipe opened earlier is readable with no connection, and so is the recipe list", async () => {
+  let network = (path) => page(`fresh ${path}`);
+  const worker = startWorker((path) => network(path), { [OFFLINE]: page("no connection") });
+  await worker.open("/recipes");
+  await worker.open("/recipes/7");
+  network = unreachable;
+  assert.equal(await (await worker.open("/recipes")).text(), "fresh /recipes");
+  assert.equal(await (await worker.open("/recipes/7?planned=1")).text(), "fresh /recipes/7");
+});
+
+test("only the twenty recipes opened last are kept", async () => {
+  const worker = startWorker((path) => page(path));
+  await worker.open("/recipes");
+  for (let id = 1; id <= 20; id += 1) await worker.open(`/recipes/${id}`);
+  await worker.open("/recipes/1");
+  await worker.open("/recipes/21");
+  assert.equal(worker.stored.size, 21);
+  assert.ok(worker.stored.has("/recipes") && worker.stored.has("/recipes/1"));
+  assert.ok(!worker.stored.has("/recipes/2"));
+});
+
+test("pages other than the lists and recipes are not kept, and a form is left alone", async () => {
   const worker = startWorker(() => page("settings"));
   await worker.open("/settings");
+  await worker.open("/recipes/7/edit");
   assert.equal(worker.stored.size, 0);
   assert.equal(await worker.open("/shopping", { method: "POST" }), null);
 });

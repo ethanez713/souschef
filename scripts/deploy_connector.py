@@ -44,10 +44,13 @@ LOGIN_FOR_OTHER_URLS = {"deploymentType": "prod_deployment_urls_and_all_previews
 SHARED = ("__init__.py", "core/__init__.py", "core/suggestion_format.py")
 SHIPPED = ("__init__.py", "server.py", "store.py")
 
+# On every site it hosts, Vercel answers these itself with a redirect to its dashboard, which
+# asks for the account that owns the project.
+DASHBOARD_PATHS = ("/_logs", "/_src")
 STRANGER_PATHS = (
     "/", "/mcp", "/mcp/", "/api", "/api/index", "/api/index.py", "/healthz", "/docs",
     "/connector/server.py", "/souschef/core/suggestion_format.py", "/requirements.txt",
-    "/vercel.json", "/_logs", "/_src", "/robots.txt",
+    "/vercel.json", "/robots.txt", *DASHBOARD_PATHS,
     "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
 )
 STRANGER_HEADERS: tuple[dict[str, str], ...] = (
@@ -162,8 +165,10 @@ def fill_bundle(folder: str) -> None:
     base.export_commit(folder, "HEAD:src", *(f"souschef/{name}" for name in SHARED))
 
 
-def is_refusal(response: httpx.Response) -> bool:
-    return response.status_code in (401, 403) and "mcp-session-id" not in response.headers
+def is_refusal(path: str, response: httpx.Response) -> bool:
+    if path in DASHBOARD_PATHS and response.is_redirect:
+        return httpx.URL(response.headers["location"]).host == "vercel.com"
+    return response.status_code in (401, 403)
 
 
 def refuse_strangers(
@@ -185,7 +190,7 @@ def refuse_strangers(
             except httpx.TransportError as exc:
                 answer = f"no answer ({exc})"
             else:
-                if is_refusal(response):
+                if is_refusal(path, response):
                     break
                 answer = f"a {response.status_code}"
                 if not base.is_not_published_yet(response):

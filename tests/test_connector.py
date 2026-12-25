@@ -410,6 +410,16 @@ class TestDeploy:
             deploy.refuse_strangers(_client(vercel), "prj_1", "c.vercel.app", visitor=visitor)
         assert calls == ["POST /v1/projects/prj_1/pause"]
 
+    def test_only_vercel_s_own_redirects_are_let_past(self, deploy: ModuleType) -> None:
+        def to(url: str) -> httpx.Response:
+            return httpx.Response(307, headers={"location": url})
+
+        dashboard = to("https://vercel.com/deployments/c.vercel.app/logs")
+        assert deploy.is_refusal("/_logs", dashboard)
+        assert not deploy.is_refusal("/mcp", dashboard)
+        assert not deploy.is_refusal("/_logs", to("https://vercel.com.evil.example/"))
+        assert not deploy.is_refusal("/_src", httpx.Response(200))
+
     def test_tokens_are_long_private_and_revocable(self, deploy: ModuleType) -> None:
         first = deploy.keep_tokens([], [])
         assert list(first) == ["Claude", "Grok"] and len(set(first.values())) == 2

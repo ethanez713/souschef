@@ -8,6 +8,8 @@ from enum import StrEnum
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from souschef.config import local_date
+from souschef.core.belief import aware
 from souschef.core.inventory import PantryView, default_location, live_events
 from souschef.models import EventReason, InventoryEvent
 from souschef.models.inventory import StorageLocation
@@ -23,7 +25,7 @@ class Freshness(StrEnum):
 
 def _anchor(view: PantryView, last_purchase: dict[int, date]) -> date:
     """When the stock was last known fresh: bought, or physically checked."""
-    checked = view.item.last_confirmed_at.date()
+    checked = local_date(aware(view.item.last_confirmed_at))
     bought = last_purchase.get(view.ingredient.id)
     return max(checked, bought) if bought else checked
 
@@ -55,7 +57,7 @@ def freshness_by_ingredient(
     session: Session, user_id: int, views: list[PantryView], today: date
 ) -> dict[int, Freshness]:
     last_purchase = {
-        ingredient_id: when.date()
+        ingredient_id: local_date(aware(when))
         for ingredient_id, when in session.execute(
             live_events(user_id)
             .with_only_columns(InventoryEvent.ingredient_id, func.max(InventoryEvent.occurred_at))

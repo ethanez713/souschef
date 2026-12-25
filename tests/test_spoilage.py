@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from tests.helpers import ing
 
+from souschef.config import get_settings
 from souschef.core.inventory import pantry_view, record_event, void_events
 from souschef.core.spoilage import Freshness, freshness_by_ingredient
 from souschef.models import (
@@ -175,3 +177,26 @@ def test_a_voided_purchase_no_longer_anchors_freshness(
     void_events(seeded_session, owner, [fresh.id])
 
     assert _status(seeded_session, owner, chicken) == Freshness.PROBABLY_GONE
+
+
+def test_food_bought_in_the_evening_ages_from_that_day(
+    seeded_session: Session, owner: int, monkeypatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "timezone", "America/New_York")
+    spinach = ing(seeded_session, "spinach")
+    evening_of_the_fourth = datetime(2026, 3, 5, 1, 0, tzinfo=UTC)
+    record_event(
+        seeded_session, owner, spinach, reason=EventReason.PURCHASE, delta=500,
+        occurred_at=evening_of_the_fourth,
+    )
+    _item(seeded_session, owner, spinach).last_confirmed_at = evening_of_the_fourth
+    seeded_session.commit()
+    seeded_session.expire_all()
+
+    def on(day: date) -> Freshness | None:
+        views = pantry_view(seeded_session, owner)
+        return freshness_by_ingredient(seeded_session, owner, views, day).get(spinach.id)
+
+    first_day = date(2026, 3, 4) + timedelta(days=math.ceil(spinach.shelf_life_days * 0.75))
+    assert on(first_day - timedelta(days=1)) is None
+    assert on(first_day) == Freshness.USE_SOON

@@ -184,8 +184,19 @@ def test_juice_typed_into_the_pantry_is_not_its_fruit(
 
     signed_in.post("/pantry/add", data={"name": juice, "quantity": "500", "unit": "ml"})
     assert pantry_row(seeded_session, web_user, juice).quantity == pytest.approx(1500)
-    recipe_line = parse_and_match(f"2 tbsp {juice}", IngredientMatcher(seeded_session))
-    assert recipe_line.match.name == fruit
+
+
+@pytest.mark.parametrize(
+    ("line", "food"), [("1/2 cup orange juice", "orange juice"), ("2 tbsp lemon juice", "lemon")]
+)
+def test_a_carton_of_juice_leaves_a_squeezed_lemon_a_lemon(
+    signed_in: TestClient, seeded_session: Session, line: str, food: str
+) -> None:
+    for juice in ("orange juice", "lemon juice"):
+        signed_in.post("/pantry/add", data={"name": juice, "quantity": "1", "unit": "l"})
+    match = parse_and_match(line, IngredientMatcher(seeded_session)).match
+    assert match is not None
+    assert match.name == food
 
 
 def test_an_existing_location_is_left_alone(

@@ -146,7 +146,7 @@ def read_waiting(session: Session, user_id: int) -> list[Reading]:
     matcher = IngredientMatcher(session)
     by_food: dict[int | str, list[PantrySuggestion]] = {}
     for row in rows:
-        food = matcher.match_label(row.food).ingredient_id or plain_name(row.food)
+        food = matcher.match_exact(row.food).ingredient_id or plain_name(row.food)
         by_food.setdefault(food, []).append(row)
     known, held = _pantry_of(session, user_id, [key for key in by_food if isinstance(key, int)])
     readings = [
@@ -168,7 +168,7 @@ def read_as_typed(
     row.food, row.amount, row.unit, row.status = food, amount, unit, HAVE
     # A look of its own, so an undo does not add it to what the AI counted beside it.
     row.created_at = utcnow()
-    found = IngredientMatcher(session).match_label(food).ingredient_id
+    found = IngredientMatcher(session).match_exact(food).ingredient_id
     known, held = _pantry_of(session, row.user_id, [found] if found else [])
     typed = _read((row,), known.get(found or 0), held.get(found or 0, 0.0))
     return replace(typed, rows=reading.rows)

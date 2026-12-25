@@ -21,7 +21,7 @@ from souschef.core.matching import (
     strip_noise,
 )
 from souschef.ingest.recipes.parsing import parse_and_match
-from souschef.models import IngredientAlias
+from souschef.models import CanonicalIngredient, IngredientAlias
 from souschef.models.ingredient import AliasSource
 
 # (text, expected canonical name)
@@ -293,3 +293,104 @@ def test_the_form_of_a_food_decides_which_food_it_is(
     match = parse_and_match(line, IngredientMatcher(seeded_session)).match
     assert match is not None
     assert match.name == food
+
+
+@pytest.mark.parametrize(
+    ("line", "food"),
+    [
+        ("1/2 cup orange juice", "orange juice"),
+        ("1/2 cup freshly squeezed orange juice", "orange juice"),
+        ("1 cup orange or lemon juice", "orange juice"),
+        ("juice of 1 orange", "orange"),
+        ("juice and zest of half an orange", "orange"),
+        ("1 orange, juiced", "orange"),
+        ("1 tsp dried parsley", "dried parsley"),
+        ("1 tsp parsley, dried", "dried parsley"),
+        ("1 head lettuce, washed and dried", "romaine lettuce"),
+        ("8 oz dried pasta", "spaghetti"),
+        ("1 tsp ground mustard", "ground mustard"),
+        ("2 tsp yellow mustard", "yellow mustard"),
+        ("1 tsp ground red pepper", "cayenne pepper"),
+        ("2 peppers, sliced", "bell pepper"),
+        ("1 pepper, diced", "bell pepper"),
+        ("1 tsp pepper", "black pepper"),
+        ("1 tsp fresh ground pepper", "black pepper"),
+        ("1 tsp hot red pepper flakes", "red pepper flakes"),
+        ("1 (15 oz) can corn, drained", "canned corn"),
+        ("6 corn tortillas", "corn tortillas"),
+        ("1 cup frozen yogurt", "frozen yogurt"),
+        ("2 cups cooked rice", "white rice"),
+        ("1 cup mashed potatoes", "potato"),
+        ("peanut butter, 2 cups", "peanut butter"),
+    ],
+)
+def test_a_recipe_line_names_the_food_it_means(
+    seeded_session: Session, line: str, food: str
+) -> None:
+    match = parse_and_match(line, IngredientMatcher(seeded_session)).match
+    assert match is not None
+    assert match.name == food
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "1 lb fresh tuna",
+        "1 can salmon",
+        "1 can mushrooms",
+        "1 oz dried mushrooms",
+        "1 tsp dried cilantro",
+        "1 cup dried chickpeas",
+        "1/4 cup dried shrimp",
+        "1 tsp fresh turmeric",
+        "1 packet fresh yeast",
+        "1 tsp whole cumin",
+        "2 hot peppers",
+        "4 peanut butter cups, chopped",
+    ],
+)
+def test_another_form_of_a_food_is_a_question(seeded_session: Session, line: str) -> None:
+    """Canned is not fresh, and fresh is not dried: counting one as the other is wrong stock."""
+    match = parse_and_match(line, IngredientMatcher(seeded_session)).match
+    assert match is not None
+    assert not match.is_match
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "lemon juice",
+        "apple juice",
+        "orange marmalade",
+        "sour cream and onion chips",
+        "peanut butter cups",
+        "mashed potatoes",
+        "cooked rice",
+        "potato wedges",
+        "milk, chocolate",
+        "salt and pepper",
+        "dried apples",
+        "fresh tuna",
+    ],
+)
+def test_a_typed_name_is_not_the_food_inside_it(matcher: IngredientMatcher, name: str) -> None:
+    assert not matcher.match_exact(name).is_match
+
+
+def test_leftovers_on_the_shelf_are_not_what_a_recipe_buys(seeded_session: Session) -> None:
+    seeded_session.add(CanonicalIngredient(name="cooked rice", base_unit="g"))
+    seeded_session.flush()
+    matcher = IngredientMatcher(seeded_session)
+    assert matcher.match_exact("cooked rice").name == "cooked rice"
+    assert matcher.match("2 cups cooked rice").name == "white rice"
+
+
+def test_a_taught_name_beats_the_rules_about_forms(seeded_session: Session) -> None:
+    matcher = IngredientMatcher(seeded_session)
+    cilantro = matcher.match_exact("cilantro").ingredient_id
+    assert cilantro is not None
+    matcher.learn("dried cilantro", cilantro)
+    seeded_session.flush()
+    line = parse_and_match("1 tsp dried cilantro", IngredientMatcher(seeded_session))
+    assert line.match is not None
+    assert line.match.ingredient_id == cilantro

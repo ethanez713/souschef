@@ -367,7 +367,7 @@ class TestSeveralLooks:
 
 
 class TestWhatAFoodIs:
-    @pytest.mark.parametrize("label", ["orange juice", "cut cucumber and red pepper"])
+    @pytest.mark.parametrize("label", ["lemon juice", "cut cucumber and red pepper"])
     def test_a_label_is_not_the_food_it_mentions(
         self, seeded_session: Session, user: User, label: str
     ) -> None:

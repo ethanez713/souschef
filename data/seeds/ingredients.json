@@ -643,6 +643,64 @@
       ]
     },
     {
+      "name": "dried parsley",
+      "category": "spice",
+      "aisle": "Spices",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.1,
+      "package_qty": 7,
+      "package_unit": "g",
+      "shelf_life_days": 1095,
+      "aliases": [
+        "parsley flakes",
+        "dried parsley flakes"
+      ]
+    },
+    {
+      "name": "dried rosemary",
+      "category": "spice",
+      "aisle": "Spices",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.24,
+      "package_qty": 18,
+      "package_unit": "g",
+      "shelf_life_days": 1095,
+      "aliases": []
+    },
+    {
+      "name": "dried dill",
+      "category": "spice",
+      "aisle": "Spices",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.2,
+      "package_qty": 9,
+      "package_unit": "g",
+      "shelf_life_days": 1095,
+      "aliases": [
+        "dill weed",
+        "dried dill weed"
+      ]
+    },
+    {
+      "name": "ground mustard",
+      "category": "spice",
+      "aisle": "Spices",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.42,
+      "package_qty": 49,
+      "package_unit": "g",
+      "shelf_life_days": 1095,
+      "aliases": [
+        "mustard powder",
+        "dry mustard",
+        "dry mustard powder"
+      ]
+    },
+    {
       "name": "dried thyme",
       "category": "spice",
       "aisle": "Spices",
@@ -785,7 +843,8 @@
       "shelf_life_days": 1095,
       "aliases": [
         "cayenne",
-        "cayenne powder"
+        "cayenne powder",
+        "ground red pepper"
       ],
       "is_staple": true
     },
@@ -1026,7 +1085,14 @@
         "red pepper",
         "red peppers",
         "capsicum",
-        "sweet pepper"
+        "sweet pepper",
+        "peppers",
+        "green pepper",
+        "green peppers",
+        "yellow pepper",
+        "yellow peppers",
+        "orange pepper",
+        "orange bell pepper"
       ],
       "count_noun": "pepper"
     },
@@ -1916,7 +1982,8 @@
         "rice",
         "long grain rice",
         "jasmine rice",
-        "basmati rice"
+        "basmati rice",
+        "long grain white rice"
       ]
     },
     {
@@ -2044,9 +2111,24 @@
       "shelf_life_days": 21,
       "aliases": [
         "flour tortillas",
-        "corn tortillas",
         "tortilla"
       ],
+      "count_noun": "tortilla"
+    },
+    {
+      "name": "corn tortillas",
+      "category": "bakery",
+      "aisle": "Bakery",
+      "tracking_mode": "discrete",
+      "base_unit": "count",
+      "grams_per_count": 26.0,
+      "package_qty": 30,
+      "package_unit": "count",
+      "shelf_life_days": 21,
+      "aliases": [
+        "corn tortilla"
+      ],
+      "package_noun": "pack",
       "count_noun": "tortilla"
     },
     {
@@ -2105,6 +2187,24 @@
         "canned pureed tomatoes"
       ],
       "count_noun": "can"
+    },
+    {
+      "name": "canned corn",
+      "category": "canned",
+      "aisle": "Canned Goods",
+      "tracking_mode": "discrete",
+      "base_unit": "count",
+      "grams_per_count": 432.0,
+      "package_qty": 1,
+      "package_unit": "count",
+      "shelf_life_days": 1095,
+      "aliases": [
+        "tinned corn",
+        "canned sweet corn",
+        "tinned sweetcorn"
+      ],
+      "count_noun": "can",
+      "package_noun": "can"
     },
     {
       "name": "tomato paste",
@@ -2238,7 +2338,6 @@
       "shelf_life_days": 365,
       "aliases": [
         "chicken broth",
-        "chicken bouillon",
         "stock",
         "broth"
       ]
@@ -2348,9 +2447,20 @@
       "package_unit": "ml",
       "package_noun": "bottle",
       "shelf_life_days": 730,
-      "aliases": [
-        "mirin"
-      ]
+      "aliases": []
+    },
+    {
+      "name": "mirin",
+      "category": "condiment",
+      "aisle": "International",
+      "tracking_mode": "bulk",
+      "base_unit": "ml",
+      "density_g_per_ml": 1.1,
+      "package_qty": 300,
+      "package_unit": "ml",
+      "shelf_life_days": 730,
+      "aliases": [],
+      "package_noun": "bottle"
     },
     {
       "name": "dijon mustard",
@@ -2364,12 +2474,26 @@
       "shelf_life_days": 365,
       "aliases": [
         "mustard",
-        "whole grain mustard",
-        "yellow mustard",
-        "prepared mustard"
+        "whole grain mustard"
       ],
       "package_noun": "bottle",
       "package_source": "Open Food Facts, median of 5 US products, 2026-10"
+    },
+    {
+      "name": "yellow mustard",
+      "category": "condiment",
+      "aisle": "Condiments",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 1.05,
+      "package_qty": 227,
+      "package_unit": "g",
+      "shelf_life_days": 365,
+      "aliases": [
+        "prepared mustard",
+        "american mustard"
+      ],
+      "package_noun": "bottle"
     },
     {
       "name": "mayonnaise",
@@ -2467,11 +2591,25 @@
       "package_unit": "g",
       "shelf_life_days": 365,
       "aliases": [
-        "pico de gallo",
-        "salsa verde"
+        "pico de gallo"
       ],
       "package_noun": "jar",
       "package_source": "Open Food Facts, median of 16 US products, 2026-10"
+    },
+    {
+      "name": "salsa verde",
+      "category": "condiment",
+      "aisle": "Condiments",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 1.02,
+      "package_qty": 454,
+      "package_unit": "g",
+      "shelf_life_days": 365,
+      "aliases": [
+        "green salsa"
+      ],
+      "package_noun": "jar"
     },
     {
       "name": "miso paste",
@@ -2602,6 +2740,21 @@
       "aliases": []
     },
     {
+      "name": "frozen yogurt",
+      "category": "frozen",
+      "aisle": "Frozen",
+      "tracking_mode": "bulk",
+      "base_unit": "g",
+      "density_g_per_ml": 0.73,
+      "package_qty": 690,
+      "package_unit": "g",
+      "shelf_life_days": 180,
+      "aliases": [
+        "froyo"
+      ],
+      "package_noun": "tub"
+    },
+    {
       "name": "tofu",
       "category": "other",
       "aisle": "Produce",
@@ -2652,6 +2805,24 @@
       "package_noun": "bottle"
     },
     {
+      "name": "orange juice",
+      "category": "beverage",
+      "aisle": "Beverages",
+      "tracking_mode": "bulk",
+      "base_unit": "ml",
+      "density_g_per_ml": 1.04,
+      "package_qty": 1540,
+      "package_unit": "ml",
+      "shelf_life_days": 14,
+      "aliases": [
+        "oj",
+        "fresh orange juice",
+        "freshly squeezed orange juice",
+        "fresh squeezed orange juice"
+      ],
+      "package_noun": "carton"
+    },
+    {
       "name": "stock cube",
       "category": "canned",
       "aisle": "Soup",
@@ -2669,7 +2840,10 @@
         "beef stock cube",
         "chicken stock cube",
         "vegetable stock cube",
-        "beef or chicken stock cube"
+        "beef or chicken stock cube",
+        "chicken bouillon",
+        "beef bouillon",
+        "vegetable bouillon"
       ],
       "count_noun": "cube"
     },

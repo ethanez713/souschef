@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from souschef.config import REPO_ROOT
-from souschef.core.matching import IngredientMatcher, MatchMethod, MatchResult
+from souschef.core.matching import IngredientMatcher, MatchResult, words_describing_the_food
 from souschef.core.units import normalize_unit
 
 # Lines that describe an amount without stating one.
@@ -61,9 +61,13 @@ _ASIDE_SPACE = re.compile(r"[ \t]{2,}")
 
 # How the piece was butchered or raised, never which food it is.
 _BUTCHERY = re.compile(r"\b(?:bone[- ]in|skin[- ](?:on|off)|free[- ]range)\b,?", re.IGNORECASE)
+# Peppercorns are never counted, so "1 pepper, diced" is the vegetable.
+_COUNTED_PEPPER = re.compile(
+    r"^(\s*(?:\d+|[½¼¾]|an?|one|two|three|four)\s+(?:(?:small|medium|large)\s+)?)pepper\b(?=\s*(?:,|\(|$))",
+    re.IGNORECASE,
+)
 # The tagger reads "250g pack mushrooms" as 250 of a unit called "g packs".
 _PACK_AFTER_MEASURE = re.compile(r"\s+(?:packs?|packets?|bags?|tubs?|tins?|cans?|jars?)$")
-_FRESH = re.compile(r"\bfresh\b", re.IGNORECASE)
 
 
 @dataclass
@@ -162,6 +166,7 @@ def prepare_for_match(text: str) -> str:
     cleaned = _PRICE_ASIDE.sub(" ", cleaned)
     cleaned = _TRAILING_OPTIONAL.sub("", cleaned)
     cleaned = _BUTCHERY.sub(" ", cleaned)
+    cleaned = _COUNTED_PEPPER.sub(r"\1bell pepper", cleaned)
     return _ASIDE_SPACE.sub(" ", cleaned).strip()
 
 
@@ -227,18 +232,6 @@ def parse_line(text: str) -> ParsedIngredient:
     )
 
 
-def _is_dried(result: MatchResult) -> bool:
-    return (result.name or "").startswith("dried ")
-
-
-def _match_tinned(unit: str | None, name: str, matcher: IngredientMatcher) -> MatchResult | None:
-    """The canned food, when a tin was asked for: "2 tins chopped tomatoes" is not fresh tomato."""
-    if normalize_unit(unit) != "can":
-        return None
-    tinned = matcher.match(f"canned {name}")
-    return tinned if tinned.is_auto else None
-
-
 def parse_and_match(text: str, matcher: IngredientMatcher) -> ParsedIngredient:
     """Parse a line and resolve it to a canonical ingredient."""
     raw = text.strip()
@@ -248,15 +241,18 @@ def parse_and_match(text: str, matcher: IngredientMatcher) -> ParsedIngredient:
     # The whole line carries "or" alternatives the isolated name drops. The
     # matcher tries each side, first one that resolves wins. The parsed name is
     # the fallback when it matches more confidently than the line does.
-    result = matcher.match(prepared)
+    stated = frozenset({"canned"}) if normalize_unit(parsed.unit) == "can" else frozenset()
+    result = matcher.match(prepared, stated=stated)
     prepared_name = prepare_for_match(parsed.name) if parsed.name else ""
     if prepared_name and prepared_name != prepared:
-        from_name = matcher.match(prepared_name)
+        described = stated | words_describing_the_food(prepared)
+        from_name = matcher.match(prepared_name, stated=described)
         if from_name.confidence > result.confidence:
             result = from_name
-    result = _match_tinned(parsed.unit, prepared_name, matcher) or result
-    if _is_dried(result) and _FRESH.search(prepared) and "dried" not in prepared.lower():
-        result = MatchResult(None, None, 0.0, MatchMethod.NONE)
+    if stated:
+        # "2 tins chopped tomatoes" is not fresh tomato.
+        tinned = matcher.match(f"canned {prepared_name}")
+        result = tinned if tinned.is_auto else result
 
     parsed.match = result
     return parsed

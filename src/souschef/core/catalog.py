@@ -14,12 +14,6 @@ def find_ingredient(session: Session, name: str) -> CanonicalIngredient | None:
     return None if found is None else session.get(CanonicalIngredient, found)
 
 
-def find_stocked(session: Session, name: str) -> CanonicalIngredient | None:
-    """The food a cook who has ``name`` at home means: a carton of orange juice is not oranges."""
-    found = IngredientMatcher(session).match_stocked(name).ingredient_id
-    return None if found is None else session.get(CanonicalIngredient, found)
-
-
 def create_ingredient(
     session: Session, name: str, *, base_unit: str = "count"
 ) -> CanonicalIngredient:

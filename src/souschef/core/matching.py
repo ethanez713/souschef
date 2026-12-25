@@ -26,7 +26,7 @@ from rapidfuzz import fuzz, process
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from souschef.models import CanonicalIngredient, IngredientAlias
+from souschef.models import CanonicalIngredient, IngredientAlias, IngredientCategory
 from souschef.models.ingredient import AliasSource
 
 # Confidence at or above which a match is applied without asking.
@@ -90,10 +90,34 @@ _NOISE_WORDS = {
     "tbsp", "ml", "kg",
 }
 
-# A recipe's "juice of 1 lemon" is a lemon you squeeze. Any other juice is a carton,
-# and dropping the word would turn apple juice into apples.
-_SQUEEZED_FRUIT = frozenset({"lemon", "lemons", "lime", "limes", "orange", "oranges"})
+# A recipe's "2 tbsp lemon juice" is a lemon you squeeze. Any other juice is a carton,
+# and dropping the word would turn orange juice into oranges.
+_SQUEEZED_FRUIT = frozenset({"lemon", "lemons", "lime", "limes"})
 _JUICE = frozenset({"juice", "juices"})
+_TAKEN_FROM_FRUIT = re.compile(
+    r"^\s*(?:the\s+)?(?:juice|zest)(?:\s*(?:and|&)\s*(?:juice|zest))?\s+(?:of|from)\s+"
+    r"(?:half\s+(?:an?\s+)?)?",
+    re.IGNORECASE,
+)
+
+# Leftovers. A recipe's "2 cups cooked rice" is rice to buy and cook, but on a shelf it is
+# not the bag of dry rice.
+_READY_TO_EAT = frozenset({"cooked", "mashed", "wedge", "wedges"})
+
+_KIND = IngredientCategory
+# The kinds of food that become a different food under each word: dried parsley is not the
+# fresh bunch, ground mustard is not the jar, and canned salmon is not the fillet.
+_MAKES_ANOTHER_FOOD: dict[str, frozenset[IngredientCategory]] = {
+    "dried": frozenset({
+        _KIND.PRODUCE, _KIND.DAIRY, _KIND.MEAT, _KIND.SEAFOOD, _KIND.LEGUME, _KIND.CANNED,
+        _KIND.FROZEN,
+    }),
+    "canned": frozenset({_KIND.PRODUCE, _KIND.MEAT, _KIND.SEAFOOD, _KIND.FROZEN}),
+    "ground": frozenset({_KIND.PRODUCE, _KIND.CONDIMENT}),
+}
+_MILD_PEPPERS = frozenset({"bell pepper", "black pepper"})
+_PRESERVED = frozenset({"dried", "dry", "canned", "frozen"})
+_FORM_AFTER_COMMA = re.compile(r"^([^,]+),\s*(dried|canned|ground|fresh|frozen)\s*$", re.IGNORECASE)
 
 # "long-grain" is a rice variety the catalog already names ("long grain rice",
 # "white rice"). Both words are in the catalog vocabulary, so the ordinary
@@ -163,8 +187,10 @@ def alternatives(text: str) -> list[str]:
         # real name on the left still hits before the expanded guess.
         expanded: list[str] = []
         for index, part in enumerate(parts):
-            expanded.append(part)
-            if noun and index < len(parts) - 1 and noun not in normalize(part).split():
+            borrows = noun and index < len(parts) - 1 and noun not in normalize(part).split()
+            if not (borrows and noun in _JUICE):
+                expanded.append(part)
+            if borrows:
                 expanded.append(f"{part} {noun}")
         parts = expanded
 
@@ -208,10 +234,18 @@ _MEASURE_WORDS = frozenset({
 })
 
 
+def _ends_in_named_cups(words: list[str]) -> bool:
+    """Peanut butter cups are a sweet; "peanut butter, 2 cups" is an amount."""
+    if len(words) < 2 or words[-1] not in {"cup", "cups"}:
+        return False
+    return words[-2] not in _NOISE_WORDS and not _is_number(words[-2])
+
+
 def _content_tokens(text: str) -> list[str]:
-    tokens = [
-        t for t in text.split() if t and t not in _NOISE_WORDS and not _is_number(t)
-    ]
+    words = text.split()
+    tokens = [t for t in words if t not in _NOISE_WORDS and not _is_number(t)]
+    if _ends_in_named_cups(words):
+        tokens.append(words[-1])
     food = [t for t in tokens if t not in _MEASURE_WORDS]
     return food or tokens
 
@@ -280,6 +314,12 @@ def _is_more_specific(phrase: str, query: str) -> bool:
     return not all(_token_covered(token, said, query) for token in phrase.split())
 
 
+def words_describing_the_food(text: str) -> frozenset[str]:
+    """What describes the food itself, so "lettuce, washed and dried" is not dried lettuce."""
+    product = head_segment(text).partition(" and ")[0]
+    return frozenset(normalize(product).split()[:-1])
+
+
 def head_segment(text: str) -> str:
     """The part of a recipe line before the first comma -- the product itself.
 
@@ -336,6 +376,8 @@ def strip_noise(
         for t in words
         if (t in protected or t not in _NOISE_WORDS) and not _is_number(t)
     ]
+    if _ends_in_named_cups(words) and words[-1] not in protected:
+        tokens.append(words[-1])
     return " ".join(tokens)
 
 
@@ -360,6 +402,7 @@ class IngredientMatcher:
         self._user_alias: dict[str, tuple[int, float]] = {}
         self._by_name: dict[str, int] = {}
         self._names: dict[int, str] = {}
+        self._kinds: dict[int, IngredientCategory] = {}
         self._protected: frozenset[str] = frozenset()
         self._load()
 
@@ -370,7 +413,8 @@ class IngredientMatcher:
             key = normalize(ing.name)
             self._by_name[key] = ing.id
             self._names[ing.id] = ing.name
-            vocabulary.update(key.split())
+            self._kinds[ing.id] = ing.category
+            vocabulary.update(set(key.split()) - _READY_TO_EAT)
 
         # A RECIPE alias is this matcher's own guess from an earlier import. Trusting it
         # would turn a wrong guess into a certainty the second time a line is seen.
@@ -440,34 +484,31 @@ class IngredientMatcher:
         return None
 
     def match_exact(self, text: str) -> MatchResult:
-        """Resolve a name the user typed. Never a fuzzy guess.
+        """Resolve a name a person typed, or a pack or shelf label. Never a fuzzy guess.
 
-        "This is" / "Wrong match" is the user naming the food. Fuzzy-matching
-        that text back onto the row they are correcting is how "smoked paprika"
-        stayed paprika with no message.
-
-        The lookup keys drop a parenthetical, split at "or" and keep only Latin
-        letters, so a name such as "Kewpie (mayo)" or "豆腐" is found as written.
+        Every word counts, because the whole name is the food: orange juice is not
+        oranges, sour cream and onion chips are not sour cream, and mashed potatoes are
+        not potatoes. A name with no Latin letters has no lookup key, so it is also
+        compared as written.
         """
-        found = self.match(text)
-        if found.method in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT):
-            return found
-        return self._as_written(text)
-
-    def match_label(self, text: str) -> MatchResult:
-        """Resolve what a pack or a shelf holds.
-
-        A recipe's "orange juice" is an orange to buy and its "salt and pepper" is salt
-        first. On a shelf the juice is not oranges, and a tub of cucumber and pepper is
-        not cucumber.
-        """
-        cleaned = strip_noise(text, self._protected, keep_juice=True)
+        cleaned = strip_noise(text, self._protected | _READY_TO_EAT, keep_juice=True)
         return self._hit(normalize(text)) or self._hit(cleaned) or self._as_written(text)
 
-    def match_stocked(self, text: str) -> MatchResult:
-        """Resolve a name typed as food on a shelf: ``match_exact``, except for a juice."""
-        is_juice = not _JUICE.isdisjoint(normalize(text).split())
-        return self.match_label(text) if is_juice else self.match_exact(text)
+    def _is_another_form(self, stated: frozenset[str], phrase: str, ingredient_id: int) -> bool:
+        """Whether a word in the line makes it a different food from the one that was found."""
+        named = {*normalize(self._names[ingredient_id]).split(), *phrase.split()}
+        kind = self._kinds[ingredient_id]
+        added = stated - named
+        if any(kind in _MAKES_ANOTHER_FOOD.get(word, ()) for word in added):
+            return True
+        if "hot" in added and self._names[ingredient_id] in _MILD_PEPPERS:
+            return True
+        is_ground_spice = kind == _KIND.SPICE and "ground" in named - stated
+        if "whole" in added and is_ground_spice:
+            return True
+        return "fresh" in added and (
+            is_ground_spice or not (named & _PRESERVED).issubset(stated)
+        )
 
     def _as_written(self, text: str) -> MatchResult:
         written = text.strip().casefold()
@@ -476,7 +517,7 @@ class IngredientMatcher:
                 return MatchResult(ingredient_id, name, 1.0, MatchMethod.NAME_EXACT)
         return MatchResult(None, None, 0.0, MatchMethod.NONE)
 
-    def _fuzzy(self, cleaned: str) -> MatchResult:
+    def _fuzzy(self, cleaned: str, stated: frozenset[str]) -> MatchResult:
         haystack: dict[str, int] = {k: v[0] for k, v in self._by_alias.items()}
         haystack.update(self._by_name)
         if not haystack:
@@ -501,7 +542,9 @@ class IngredientMatcher:
             (
                 item
                 for item in scored
-                if _covers(cleaned, item[0]) and not _is_more_specific(item[0], cleaned)
+                if _covers(cleaned, item[0])
+                and not _is_more_specific(item[0], cleaned)
+                and not self._is_another_form(stated, item[0], haystack[item[0]])
             ),
             key=lambda item: (round(item[1], 2), specificity(item[0]), -len(item[0])),
             reverse=True,
@@ -522,17 +565,29 @@ class IngredientMatcher:
             top_id, self._names.get(top_id, phrase), round(confidence, 4), MatchMethod.FUZZY
         )
 
-    def match(self, text: str) -> MatchResult:
+    def match(self, text: str, *, stated: frozenset[str] = frozenset()) -> MatchResult:
+        """Resolve a recipe line.
+
+        ``stated`` holds words that describe the food but were said outside ``text``.
+        """
         if not text or not text.strip():
             return MatchResult(None, None, 0.0, MatchMethod.NONE)
 
-        phrases = alternatives(text)
+        phrases = [
+            _FORM_AFTER_COMMA.sub(r"\2 \1", _TAKEN_FROM_FRUIT.sub("", phrase))
+            for phrase in alternatives(text)
+        ]
         best_fuzzy: MatchResult | None = None
         for phrase in phrases:
+            described = stated | words_describing_the_food(phrase)
             candidates = self._candidates(phrase)
             for candidate in candidates:
                 hit = self._hit(candidate)
-                if hit is not None:
+                if (
+                    hit is not None
+                    and hit.ingredient_id is not None
+                    and not self._is_another_form(described, candidate, hit.ingredient_id)
+                ):
                     return hit
             if not candidates:
                 continue
@@ -540,7 +595,7 @@ class IngredientMatcher:
             # are preparation, and keeping them makes "tomatoes, diced" look like
             # canned diced tomatoes.
             cleaned = candidates[1] if len(candidates) > 1 else candidates[0]
-            fuzzy = self._fuzzy(cleaned)
+            fuzzy = self._fuzzy(cleaned, described)
             if fuzzy.is_match and (best_fuzzy is None or fuzzy.confidence > best_fuzzy.confidence):
                 best_fuzzy = fuzzy
 

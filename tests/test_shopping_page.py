@@ -808,3 +808,11 @@ def test_last_weeks_eggs_do_not_hide_this_weeks_minimum(
 def test_a_tub_is_a_unit_the_list_accepts(signed_in: TestClient, seeded_session: Session) -> None:
     form = {"name": "greek yogurt", "amount": "1", "unit": "tub"}
     assert signed_in.post("/shopping/add", data=form).status_code == 303
+
+
+@pytest.mark.parametrize("name", ["orange juice", "lemon juice", "dried apples"])
+def test_a_typed_item_is_listed_as_itself(
+    signed_in: TestClient, seeded_session: Session, name: str
+) -> None:
+    assert signed_in.post("/shopping/add", data={"name": name}).status_code == 303
+    assert [row.label for row in seeded_session.scalars(select(ShoppingListItem))] == [name]

@@ -15,8 +15,8 @@ from souschef.core.inventory import (
     confirm_level,
     is_unlikely_amount,
     live_events,
-    physical_of,
     set_level,
+    usual_pack,
     void_events,
 )
 from souschef.core.recipes import LineNameError, name_recipe_lines
@@ -26,7 +26,6 @@ from souschef.core.units import (
     UnitConversionError,
     parse_amount,
     resolve_entry_unit,
-    to_base,
 )
 from souschef.db import get_db
 from souschef.models import (
@@ -397,14 +396,7 @@ def _on_hand_level(ingredient: CanonicalIngredient, needed_qty: float) -> float:
     The need alone would be eaten by the cook that put the line here, and the
     item would be back on next week's list.
     """
-    package = 0.0
-    if ingredient.package_qty and ingredient.package_unit:
-        package = to_base(
-            float(ingredient.package_qty),
-            ingredient.package_unit,
-            physical_of(ingredient),
-        )
-    return max(float(needed_qty or 0.0), package)
+    return max(float(needed_qty or 0.0), usual_pack(ingredient))
 
 
 def _list_for_page(db: Session, user_id: int):

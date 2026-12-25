@@ -1,70 +1,58 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · SousChef{% endblock %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import group_header, row, sheet, toast as show_toast %}
+{% from "macros.html" import group_header, hx_post, row, sheet, toast as show_toast %}
 {% set active = 'pantry' %}
-{% macro batch(action, ids, label, cls='') %}
-<form method="post" action="/pantry/suggestions/{{ action }}">
+{% macro batch(action, ids, label, cls='', order=none) %}
+{% set url = '/pantry/suggestions/' ~ action %}
+<form method="post" action="{{ url }}"{{ hx_post(url, '#main') }}{% if order is not none %} data-line="{{ order }}"{% endif %}>
   <input type="hidden" name="ids" value="{{ ids|join(',') }}">
   <button type="submit"{% if cls %} class="{{ cls }}"{% endif %}>{{ label }}</button>
 </form>
 {% endmacro %}
-{% block content %}
-<main id="main">
-  <h1>{{ title }}</h1>
-  {% if toast %}{{ show_toast(toast.message, '/pantry/suggestions/undo', undo_fields=toast.fields) }}{% endif %}
-
-  {% if lines %}
-    <p class="meta">Since {{ since.strftime('%-d %B') }}. Nothing changes until you accept it.</p>
-    <div class="actions">
-      {% if ready %}{{ batch('accept', ready, 'Accept all ' ~ ready|length if ready|length > 1 else 'Accept 1', 'primary') }}{% endif %}
-      {{ batch('skip', lines|map(attribute='id')|list, 'Skip all') }}
-    </div>
-    <section class="row-group">
-      {% for line in lines %}
-        {% set reading = line.reading %}
-        {% set sheet_id = 'suggestion-' ~ line.id %}
-        {% set trail %}
-          {% if reading.question %}
-            <button type="button" class="btn small" data-sheet="{{ sheet_id }}">Answer</button>
-          {% else %}
-            {{ batch('accept', [line.id], 'Accept', 'btn small') }}
-          {% endif %}
-          {{ batch('skip', [line.id], 'Skip', 'btn small') }}
-        {% endset %}
-        {{ row(reading.ingredient.name, sub=reading.question or line.says, trail=trail, name_sheet=sheet_id, cls='suggested') }}
-        {% call sheet(sheet_id, reading.ingredient.name, open=asking == line.id) %}
-          {% set form = typed if typed and asking == line.id else line.form %}
-          <form method="post" action="/pantry/suggestions/{{ line.id }}/accept" class="sheet-actions">
-            <input type="hidden" name="asked" value="{{ form.asked }}">
-            {% if asking == line.id and problem %}<div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ problem }}</div></div>
-            {% elif reading.question %}<p class="note">{{ line.says }}. {{ reading.question }}</p>{% endif %}
-            <div class="field">
-              <label for="food-{{ line.id }}">Food</label>
-              <input id="food-{{ line.id }}" name="food" required maxlength="{{ longest.food }}" autocomplete="off" value="{{ form.food }}">
-            </div>
-            <div class="controls">
-              <div class="field">
-                <label for="amount-{{ line.id }}">Amount</label>
-                <input id="amount-{{ line.id }}" name="quantity" type="number" step="any" min="0" inputmode="decimal" required value="{{ form.amount }}">
-              </div>
-              <div class="field">
-                <label for="unit-{{ line.id }}">Unit</label>
-                <input id="unit-{{ line.id }}" name="unit" maxlength="{{ longest.unit }}" autocomplete="off" autocapitalize="none" placeholder="count" value="{{ form.unit }}">
-              </div>
-            </div>
-            <button class="primary block" type="submit">Accept</button>
-          </form>
-        {% endcall %}
-      {% endfor %}
-    </section>
-  {% endif %}
-
-  {{ group_header('From an AI chat') }}
-  <p class="note">Copy the instructions into any AI chat, add your photos or video, then paste its reply here.</p>
+{% macro suggestion(line, order) %}
+  {% set reading = line.reading %}
+  {% set sheet_id = 'suggestion-' ~ line.id %}
+  {% set url = '/pantry/suggestions/' ~ line.id ~ '/accept' %}
+  {% set trail %}
+    {% if reading.question %}
+      <button type="button" class="btn small" data-sheet="{{ sheet_id }}">Answer</button>
+    {% else %}
+      {{ batch('accept', [line.id], 'Accept', 'btn small', order) }}
+    {% endif %}
+    {{ batch('skip', [line.id], 'Skip', 'btn small', order) }}
+  {% endset %}
+  {{ row(line.title, sub=(reading.question ~ ' · ' if reading.question else '') ~ line.says, trail=trail, name_sheet=sheet_id, cls='suggested') }}
+  {% call sheet(sheet_id, line.title, open=asking == line.id) %}
+    {% set form = typed if typed and asking == line.id else line.form %}
+    <form method="post" action="{{ url }}" class="sheet-actions"{{ hx_post(url, '#main') }} data-line="{{ order }}">
+      <input type="hidden" name="asked" value="{{ form.asked }}">
+      <p class="note">{{ line.says }}</p>
+      {% if asking == line.id and problem %}<div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ problem }}</div></div>
+      {% elif reading.question %}<p class="note">{{ reading.question }}</p>{% endif %}
+      <div class="field">
+        <label for="food-{{ line.id }}">Food</label>
+        <input id="food-{{ line.id }}" name="food" required maxlength="{{ longest.food }}" autocomplete="off" value="{{ form.food }}">
+      </div>
+      <div class="controls">
+        <div class="field">
+          <label for="amount-{{ line.id }}">Amount</label>
+          <input id="amount-{{ line.id }}" name="quantity" type="number" step="any" min="0" inputmode="decimal" required value="{{ form.amount }}">
+        </div>
+        <div class="field">
+          <label for="unit-{{ line.id }}">Unit</label>
+          <input id="unit-{{ line.id }}" name="unit" maxlength="{{ longest.unit }}" autocomplete="off" autocapitalize="none" placeholder="count" value="{{ form.unit }}">
+        </div>
+      </div>
+      <button class="primary block" type="submit">Accept</button>
+    </form>
+  {% endcall %}
+{% endmacro %}
+{% macro from_a_chat() %}
+  <p class="note">Copy the instructions into any AI chat, add your photos or video, then paste its reply here. A chat connected to SousChef sends its changes here by itself.</p>
   <button type="button" class="block" data-copy-target="suggestion-instructions" data-copied="Instructions copied">Copy instructions</button>
   <pre id="suggestion-instructions" hidden>{{ instructions }}</pre>
-  <form method="post" action="/pantry/suggestions/paste">
+  <form method="post" action="/pantry/suggestions/paste" class="paste-reply">
     {% if paste_error %}<div class="notice bad">{{ icon('triangle-alert', 16) }}<div>{{ paste_error }}</div></div>{% endif %}
     <div class="field">
       <label for="reply">The AI's reply</label>
@@ -72,5 +60,71 @@
     </div>
     <button class="block{% if not lines %} primary{% endif %}" type="submit">Look it over</button>
   </form>
+{% endmacro %}
+{% block content %}
+<main id="main">
+  <h1>{{ title }}</h1>
+  {% if toast %}{{ show_toast(toast.message, '/pantry/suggestions/undo', undo_fields=toast.fields, hx_target='#main') }}{% endif %}
+
+  {% if lines %}
+    <p class="meta">Since {{ since.strftime('%-d %B') }}. Accepting sets a food to the amount shown. Nothing changes until you do.</p>
+    <div class="actions">
+      {% if ready %}{{ batch('accept', ready, 'Accept all ' ~ ready|length if ready|length > 1 else 'Accept 1', 'primary') }}{% endif %}
+      {{ batch('skip', lines|map(attribute='id')|list, 'Skip all') }}
+    </div>
+    {% set order = namespace(next=0) %}
+    {% for label, group in groups if group %}
+      {% if label %}{{ group_header(label, group|length) }}{% endif %}
+      <section class="row-group">
+        {% for line in group %}
+          {{ suggestion(line, order.next) }}
+          {% set order.next = order.next + 1 %}
+        {% endfor %}
+      </section>
+    {% endfor %}
+    <details class="group"{% if paste_error %} open{% endif %}>
+      <summary>{{ group_header('Paste another reply') }}</summary>
+      {{ from_a_chat() }}
+    </details>
+  {% else %}
+    {{ from_a_chat() }}
+  {% endif %}
+
+  {% if applied %}
+    <details class="group"{% if not lines %} open{% endif %}>
+    <summary>{{ group_header('Accepted this week', applied|length) }}</summary>
+    <section class="row-group">
+      {% for change in applied %}
+        {% set trail %}
+          <form method="post" action="/pantry/suggestions/undo"{{ hx_post('/pantry/suggestions/undo', '#main') }}>
+            <input type="hidden" name="ids" value="{{ change.ids }}">
+            <button class="btn small" type="submit" aria-label="Undo {{ change.title }}">Undo</button>
+          </form>
+        {% endset %}
+        {{ row(change.title, sub=change.says, trail=trail, cls='applied') }}
+      {% endfor %}
+    </section>
+    </details>
+  {% endif %}
 </main>
+<script>
+// A refusal comes back as a page to show, and the next food takes the settled one's place.
+document.addEventListener("htmx:beforeSwap", function (event) {
+  if (event.detail.xhr.status === 400) event.detail.shouldSwap = true;
+});
+(function () {
+  var line = null;
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    line = event.target.getAttribute("data-line");
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (line === null || document.querySelector("dialog[open]")) return;
+    var rows = document.querySelectorAll(".suggested");
+    var next = rows[Math.min(Number(line), rows.length - 1)];
+    var button = next && next.querySelector(".list-row-trail button");
+    if (button) button.focus({ preventScroll: true });
+    line = null;
+  });
+})();
+</script>
 {% endblock %}

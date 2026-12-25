@@ -316,7 +316,9 @@ def strip_variety(text: str) -> str:
     return " ".join(tokens)
 
 
-def strip_noise(text: str, protected: frozenset[str] = frozenset()) -> str:
+def strip_noise(
+    text: str, protected: frozenset[str] = frozenset(), *, keep_juice: bool = False
+) -> str:
     """Remove preparation and packaging words that don't change identity.
 
     ``protected`` holds tokens that appear somewhere in the catalog's own
@@ -327,7 +329,7 @@ def strip_noise(text: str, protected: frozenset[str] = frozenset()) -> str:
     entire identity of another's, so the catalog -- not a fixed list -- decides.
     """
     words = normalize(text).split()
-    if not _SQUEEZED_FRUIT.isdisjoint(words):
+    if not keep_juice and not _SQUEEZED_FRUIT.isdisjoint(words):
         words = [word for word in words if word not in _JUICE]
     tokens = [
         t
@@ -450,6 +452,19 @@ class IngredientMatcher:
         found = self.match(text)
         if found.method in (MatchMethod.NAME_EXACT, MatchMethod.ALIAS_EXACT):
             return found
+        return self._as_written(text)
+
+    def match_label(self, text: str) -> MatchResult:
+        """Resolve what a pack or a shelf holds.
+
+        A recipe's "orange juice" is an orange to buy and its "salt and pepper" is salt
+        first. On a shelf the juice is not oranges, and a tub of cucumber and pepper is
+        not cucumber.
+        """
+        cleaned = strip_noise(text, self._protected, keep_juice=True)
+        return self._hit(normalize(text)) or self._hit(cleaned) or self._as_written(text)
+
+    def _as_written(self, text: str) -> MatchResult:
         written = text.strip().casefold()
         for ingredient_id, name in self._names.items():
             if name.casefold() == written:

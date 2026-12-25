@@ -22,7 +22,14 @@ from souschef.core.suggestion_format import (
     parse_paste,
     paste_instructions,
 )
-from souschef.core.suggestions import latest_waiting, read, save_suggestions
+from souschef.core.suggestions import (
+    Reading,
+    accept,
+    read_as_typed,
+    read_waiting,
+    save_suggestions,
+    undo,
+)
 from souschef.models import CanonicalIngredient, InventoryEvent, PantrySuggestion, User
 
 PAGE = "/pantry/suggestions"
@@ -60,7 +67,8 @@ def _levels(session: Session, user: User) -> dict[str, float]:
 
 def _waiting(session: Session, user: User) -> dict[str, int]:
     session.expire_all()
-    return {row.food: row.id for row in latest_waiting(session, user.id)}
+    rows = [reading.suggestion for reading in read_waiting(session, user.id)]
+    return {row.food: row.id for row in rows}
 
 
 def _shown_ids(page: str, action: str) -> str:
@@ -286,5 +294,148 @@ def test_a_mass_needs_its_unit(seeded_session: Session, user: User) -> None:
         select(CanonicalIngredient).where(CanonicalIngredient.base_unit == "g")
     ).first()
     assert flour is not None
-    rows = save_suggestions(session, user.id, "Claude", [Change(flour.name, "have", 2)])
-    assert "Add a unit" in read(session, rows)[0].question
+    save_suggestions(session, user.id, "Claude", [Change(flour.name, "have", 2)])
+    assert "Add a unit" in read_waiting(session, user.id)[0].question
+
+
+class TestSeveralLooks:
+    """An AI looks more than once, and names food its own way."""
+
+    @pytest.fixture
+    def look(self, seeded_session: Session, user: User):
+        def look(*changes: Change) -> dict[str, Reading]:
+            save_suggestions(seeded_session, user.id, "Claude", list(changes))
+            found = read_waiting(seeded_session, user.id)
+            return {reading.ingredient.name: reading for reading in found}
+
+        return look
+
+    def _hold(self, session: Session, user: User, food: str, level: float) -> None:
+        set_level(session, user.id, ing(session, food), level)
+
+    def test_two_names_for_one_food_add_up(self, look) -> None:
+        found = look(Change("red bell pepper", "have", 1), Change("yellow bell pepper", "have", 2))
+        assert [reading.level for reading in found.values()] == [3]
+        assert next(iter(found.values())).foods == ["red bell pepper", "yellow bell pepper"]
+
+    def test_one_food_in_two_places_adds_up_and_a_repeat_does_not(self, look) -> None:
+        fridge = Change("tomato", "have", 2, place="fridge")
+        assert look(fridge, fridge, Change("tomato", "have", 5, place="other"))["tomato"].level == 7
+
+    def test_a_later_look_replaces_an_amount(self, look) -> None:
+        look(Change("red bell pepper", "have", 3))
+        assert next(iter(look(Change("yellow bell pepper", "have", 1)).values())).level == 1
+
+    def test_a_vaguer_look_keeps_the_amount(self, look, seeded_session, user) -> None:
+        self._hold(seeded_session, user, "eggs", 1)
+        look(Change("eggs", "have", 11))
+        assert look(Change("eggs", "have"))["eggs"].level == 11
+
+    def test_food_that_ran_out_and_came_back_is_not_the_old_amount(
+        self, look, seeded_session, user
+    ) -> None:
+        self._hold(seeded_session, user, "tomato", 7)
+        assert look(Change("tomato", "gone"))["tomato"].gone
+        tomato = look(Change("tomato", "have"))["tomato"]
+        assert tomato.question or tomato.assumed
+
+    def test_the_last_look_wins_when_it_says_gone(self, look) -> None:
+        look(Change("eggs", "have", 6))
+        assert look(Change("eggs", "gone"))["eggs"].gone
+
+    def test_settling_a_food_settles_every_look_and_undo_brings_all_back(
+        self, look, seeded_session, user
+    ) -> None:
+        look(Change("eggs", "gone"))
+        eggs = look(Change("eggs", "have", 6))["eggs"]
+        accept(seeded_session, eggs)
+        assert read_waiting(seeded_session, user.id) == []
+        assert undo(seeded_session, user.id, [row.id for row in eggs.rows]) == 2
+        assert read_waiting(seeded_session, user.id)[0].level == 6
+
+    def test_an_answer_is_not_added_to_the_ai_s_count_after_undo(
+        self, look, seeded_session, user
+    ) -> None:
+        pepper = next(iter(
+            look(Change("red bell pepper", "have", 1), Change("yellow bell pepper", "have", 1))
+            .values()
+        ))
+        typed = read_as_typed(seeded_session, pepper, food="bell pepper", amount=3, unit=None)
+        accept(seeded_session, typed, stated=True)
+        undo(seeded_session, user.id, [row.id for row in typed.rows])
+        assert [reading.level for reading in read_waiting(seeded_session, user.id)] == [3]
+
+
+class TestWhatAFoodIs:
+    @pytest.mark.parametrize("label", ["orange juice", "cut cucumber and red pepper"])
+    def test_a_label_is_not_the_food_it_mentions(
+        self, seeded_session: Session, user: User, label: str
+    ) -> None:
+        save_suggestions(seeded_session, user.id, "Claude", [Change(label, "have")])
+        reading = read_waiting(seeded_session, user.id)[0]
+        assert reading.is_new and reading.ingredient.name == label
+
+    def test_a_known_food_with_no_amount_is_one_usual_pack(
+        self, client: TestClient, session: Session, user: User
+    ) -> None:
+        page = _paste(client, {"food": "penne", "status": "have", "note": "a glass jar"})
+        assert "the usual pack" in page and "a glass jar" in page
+        done = client.post(f"{PAGE}/accept", data={"ids": _shown_ids(page, "accept")}).text
+        assert re.search(r"Updated penne: \d", done)
+        assert _levels(session, user)["penne"] > 0
+
+    def test_a_count_of_something_weighed_is_asked_about_in_words(
+        self, client: TestClient
+    ) -> None:
+        page = _paste(client, {"food": "ketchup", "status": "have", "amount": 1, "unit": "count"})
+        assert "How much is there?" in page and "convert" not in page
+
+    def test_a_name_kept_as_another_food_says_so(self, client: TestClient) -> None:
+        page = _paste(client, {"food": "white beans", "status": "have", "amount": 300, "unit": "g"})
+        assert "white beans</span>" in page and "kept as cannellini beans" in page
+
+
+class TestLookingBack:
+    def test_an_accepted_change_can_be_undone_after_the_next_one(
+        self, client: TestClient, session: Session, user: User
+    ) -> None:
+        for food in ("eggs", "tomato"):
+            set_level(session, user.id, ing(session, food), 5)
+        session.commit()
+        _paste(client, *({"food": food, "status": "gone"} for food in ("eggs", "tomato")))
+        waiting = _waiting(session, user)
+        for food in ("eggs", "tomato"):
+            page = client.post(f"{PAGE}/accept", data={"ids": waiting[food]}).text
+        assert "Accepted this week" in page and page.count("None, was 5") == 2
+        client.post(f"{PAGE}/undo", data={"ids": waiting["eggs"]})
+        levels = _levels(session, user)
+        assert (levels["eggs"], levels["tomato"]) == (5, 0)
+        assert list(_waiting(session, user)) == ["eggs"]
+
+    def test_only_the_last_change_to_a_food_is_listed(
+        self, client: TestClient, session: Session, user: User
+    ) -> None:
+        for amount in (6, 4):
+            page = _paste(client, {"food": "eggs", "status": "have", "amount": amount})
+            page = client.post(f"{PAGE}/accept", data={"ids": _shown_ids(page, "accept")}).text
+        assert "4 eggs, was 6" in page and "6 eggs, was" not in page
+
+    def test_the_person_s_own_amount_is_not_a_guess(
+        self, client: TestClient, session: Session, user: User
+    ) -> None:
+        _paste(client, {"food": "eggs", "status": "have", "amount": 6})
+        url = f"{PAGE}/{_waiting(session, user)['eggs']}/accept"
+        client.post(url, data={"food": "eggs", "quantity": "8"})
+        item = get_or_create_item(session, user.id, ing(session, "eggs"))
+        assert item.low == item.quantity == item.high == 8
+
+    def test_seeing_the_same_amount_again_does_not_make_it_less_sure(
+        self, client: TestClient, session: Session, user: User
+    ) -> None:
+        set_level(session, user.id, ing(session, "eggs"), 6)
+        session.commit()
+        page = _paste(client, {"food": "eggs", "status": "have", "amount": 6})
+        assert "Same as you have" in page
+        client.post(f"{PAGE}/accept", data={"ids": _shown_ids(page, "accept")})
+        item = get_or_create_item(session, user.id, ing(session, "eggs"))
+        assert item.low == item.high == 6

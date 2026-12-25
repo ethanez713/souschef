@@ -24,7 +24,7 @@ from souschef.config import REPO_ROOT, get_settings
 from souschef.core.catalog import find_ingredient
 from souschef.core.inventory import set_level
 from souschef.core.suggestion_format import MOST_WAITING, Change, FormatError
-from souschef.core.suggestions import latest_waiting
+from souschef.core.suggestions import waiting
 from souschef.models import User
 
 TOKEN = "sc_" + "k3Jx9" * 8
@@ -300,7 +300,7 @@ class TestDatabaseRole:
         assert [food["food"] for food in store.read_pantry()["foods"]] == ["eggs"]
         change = Change("eggs", "have", 6.0, "count", "fridge", "half a carton")
         store.suggest("Claude", [change])
-        kept = latest_waiting(seeded_session, user.id)[0]
+        kept = waiting(seeded_session, user.id)[0]
         assert (kept.source, kept.food, kept.amount) == ("Claude", "eggs", 6.0)
 
     def test_what_waits_is_capped(

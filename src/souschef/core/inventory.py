@@ -90,11 +90,18 @@ def save_package_size(
     return ingredient
 
 
+def usual_pack(ingredient: CanonicalIngredient) -> float:
+    """One catalog package in base units, or 0 when its size is not known."""
+    if not ingredient.package_qty or not ingredient.package_unit:
+        return 0.0
+    return to_base(ingredient.package_qty, ingredient.package_unit, physical_of(ingredient))
+
+
 def is_unlikely_amount(ingredient: CanonicalIngredient, quantity: float) -> bool:
     """More than a home would have, in base units: usually grams typed into a box of pounds."""
     counted = ingredient.base_unit == "count"
-    if ingredient.package_qty and ingredient.package_unit:
-        package = to_base(ingredient.package_qty, ingredient.package_unit, physical_of(ingredient))
+    package = usual_pack(ingredient)
+    if package:
         return quantity > 12 * package and quantity > (60 if counted else 5_000)
     return quantity > (200 if counted else 20_000)
 

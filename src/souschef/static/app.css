@@ -650,7 +650,9 @@ body:has(.sticky-bar) { --dock-sticky-h: var(--sticky-h); }
 
 /* ---------- suggested changes ---------- */
 
+.note + [data-copy-target] { margin-top: var(--sp-3); }
+.paste-reply { margin-top: var(--sp-4); }
 .suggested .list-row-trail { gap: var(--sp-1); }
-.suggested .list-row-trail form { margin: 0; }
+.suggested .list-row-trail form, .applied .list-row-trail form { margin: 0; }
 .suggested .list-row-trail button { padding: 0 var(--sp-3); }
 .suggested .list-row-sub { white-space: normal; overflow-wrap: anywhere; }

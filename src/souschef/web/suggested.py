@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from souschef.core.suggestions import latest_waiting
+from souschef.core.suggestions import read_waiting, waiting
 from souschef.models import PantrySuggestion
 
 
@@ -24,7 +24,7 @@ def suggested_title(rows: Sequence[PantrySuggestion]) -> str:
 
 
 def suggested_changes(db: Session, user_id: int) -> Suggested:
-    rows = latest_waiting(db, user_id)
+    rows = waiting(db, user_id)
     if not rows:
         return Suggested("Update from an AI chat", 0)
-    return Suggested(suggested_title(rows), len(rows))
+    return Suggested(suggested_title(rows), len(read_waiting(db, user_id)))

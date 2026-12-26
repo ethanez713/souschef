@@ -691,6 +691,18 @@ def stock_ticked_items(
     return added, event_ids
 
 
+def settle_bought_lines(session: Session, user_id: int, ingredient_ids: set[int]) -> None:
+    """Mark lines stocked whose purchase reached the pantry another way.
+
+    Ticked and left, they would be bought a second time by Add to pantry.
+    """
+    shopping_list = live_list(session, user_id)
+    for item in shopping_list.items if shopping_list is not None else ():
+        if item.ingredient_id in ingredient_ids and not item.is_skipped:
+            item.is_checked = item.is_stocked = True
+    session.flush()
+
+
 @dataclass(frozen=True)
 class _ManualPurchase:
     ingredient: CanonicalIngredient | None

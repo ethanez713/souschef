@@ -54,7 +54,7 @@ from souschef.planning.shopping import (
     stockable,
 )
 from souschef.web import auth
-from souschef.web.common import horizon, is_htmx, sync_shopping
+from souschef.web.common import horizon, is_htmx, restore_stocked_rows, sync_shopping
 from souschef.web.forms import add_form_units, kitchen_unit_message
 from souschef.web.suggested import suggested_changes
 from souschef.web.templating import (
@@ -619,34 +619,6 @@ def stock_shopping(
     return RedirectResponse("/shopping" + (f"?{query}" if query else ""), status_code=303)
 
 
-def _restore_stocked_rows(db: Session, user_id: int, ingredient_ids: set[int]) -> None:
-    """Clear the stock mark, then rebuild so a covered line can come back ticked.
-
-    Stocking rebuilds and drops a recipe row once the purchase covers it. The
-    row is gone, so the tick it had is put on the row the rebuild creates.
-    A row that is still on the list keeps whatever tick the shopper left.
-    """
-    listing = live_list(db, user_id)
-    still_there: set[int] = set()
-    if listing is not None:
-        for item in listing.items:
-            if item.ingredient_id in ingredient_ids:
-                if item.is_stocked and item.source == ItemSource.MANUAL:
-                    item.is_skipped = False
-                item.is_stocked = False
-                if item.ingredient_id is not None:
-                    still_there.add(item.ingredient_id)
-        db.flush()
-    rebuilt = sync_shopping(db, user_id)
-    for item in rebuilt.items:
-        if item.ingredient_id not in ingredient_ids or item.is_skipped:
-            continue
-        item.is_stocked = False
-        if item.ingredient_id not in still_there:
-            item.is_checked = True
-    db.flush()
-
-
 @router.post("/shopping/stock/undo")
 def undo_stock_shopping(
     stocked: str = Form(""),
@@ -656,7 +628,7 @@ def undo_stock_shopping(
     events = _purchase_events(db, user.id, stocked)
     if events:
         voided = void_events(db, user.id, [event.id for event in events])
-        _restore_stocked_rows(db, user.id, {event.ingredient_id for event in voided})
+        restore_stocked_rows(db, user.id, {event.ingredient_id for event in voided})
     return RedirectResponse("/shopping", status_code=303)
 
 

@@ -36,7 +36,7 @@
       </div>
       <div class="controls">
         <div class="field">
-          <label for="amount-{{ line.id }}">Amount</label>
+          <label for="amount-{{ line.id }}">{{ 'Amount bought' if reading.adds else 'Amount' }}</label>
           <input id="amount-{{ line.id }}" name="quantity" type="number" step="any" min="0" inputmode="decimal" required value="{{ form.amount }}">
         </div>
         <div class="field">
@@ -49,7 +49,7 @@
   {% endcall %}
 {% endmacro %}
 {% macro from_a_chat() %}
-  <p class="note">Copy the instructions into any AI chat, add your photos or video, then paste its reply here. A chat connected to SousChef sends its changes here by itself.</p>
+  <p class="note">Copy the instructions into any AI chat, add your photos, a video or a receipt, then paste its reply here. A chat connected to SousChef sends its changes here by itself.</p>
   <button type="button" class="block" data-copy-target="suggestion-instructions" data-copied="Instructions copied">Copy instructions</button>
   <pre id="suggestion-instructions" hidden>{{ instructions }}</pre>
   <form method="post" action="/pantry/suggestions/paste" class="paste-reply">
@@ -67,7 +67,7 @@
   {% if toast %}{{ show_toast(toast.message, '/pantry/suggestions/undo', undo_fields=toast.fields, hx_target='#main') }}{% endif %}
 
   {% if lines %}
-    <p class="meta">Since {{ since.strftime('%-d %B') }}. Accepting sets a food to the amount shown. Nothing changes until you do.</p>
+    <p class="meta">Since {{ since.strftime('%-d %B') }}. Accepting sets a food to the amount shown, and adds what was bought. Nothing changes until you do.</p>
     <div class="actions">
       {% if ready %}{{ batch('accept', ready, 'Accept all ' ~ ready|length if ready|length > 1 else 'Accept 1', 'primary') }}{% endif %}
       {{ batch('skip', lines|map(attribute='id')|list, 'Skip all') }}

@@ -25,6 +25,7 @@ from typing import Any
 from connector import store
 from souschef.core.suggestion_format import (
     CHANGES_SCHEMA,
+    RECEIPT_RULE,
     VIDEO_RULE,
     FormatError,
     parse_changes,
@@ -43,7 +44,7 @@ PARSE_ERROR, INVALID_REQUEST, NO_SUCH_METHOD = -32700, -32600, -32601
 INVALID_PARAMS, INTERNAL_ERROR = -32602, -32603
 HEADER_MISMATCH, UNSUPPORTED_VERSION = -32020, -32022
 
-SERVER_INFO = {"name": "souschef-pantry", "title": "SousChef pantry", "version": "1.0.0"}
+SERVER_INFO = {"name": "souschef-pantry", "title": "SousChef pantry", "version": "1.1.0"}
 INSTRUCTIONS = (
     "SousChef tracks what food is at home. Call read_pantry first and reuse its food names, then "
     "suggest_pantry_changes with what you worked out from the person's photos, video, receipt or "
@@ -66,7 +67,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Leave changes for the person to accept or skip in SousChef. Nothing changes until "
             "they do. Send one entry per food you can identify. Leave out food you can't see: "
-            f"not seeing it does not mean it is gone. {VIDEO_RULE}"
+            f"not seeing it does not mean it is gone. {VIDEO_RULE} {RECEIPT_RULE}"
         ),
         "inputSchema": {
             "type": "object",

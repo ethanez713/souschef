@@ -4,25 +4,37 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from itertools import groupby
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from souschef.config import local_date
+from souschef.core.belief import aware
 from souschef.core.catalog import create_ingredient
 from souschef.core.inventory import (
+    INFERRED_PURCHASE_CONFIDENCE,
     confirm_level,
     get_or_create_item,
     is_unlikely_amount,
+    live_events,
     physical_of,
+    record_event,
     set_level,
     use_share,
     usual_pack,
     void_events,
 )
 from souschef.core.matching import IngredientMatcher, normalize
-from souschef.core.suggestion_format import GONE, HAVE, MOST_WAITING, Change, FormatError
+from souschef.core.suggestion_format import (
+    BOUGHT,
+    GONE,
+    HAVE,
+    MOST_WAITING,
+    Change,
+    FormatError,
+)
 from souschef.core.units import (
     InputUnitError,
     NeedsPackage,
@@ -36,6 +48,7 @@ from souschef.core.units import (
 )
 from souschef.models import (
     CanonicalIngredient,
+    EventReason,
     InventoryEvent,
     PantryItem,
     PantrySuggestion,
@@ -46,6 +59,8 @@ from souschef.models.base import utcnow
 HOW_MUCH = "How much is there? Enter an amount like 12 oz."
 HOW_MANY = "How many are there?"
 SAME_AMOUNT = 0.02
+# How far back food put in stock could be the shop this receipt is for.
+SAME_SHOP = timedelta(days=4)
 
 
 @dataclass(frozen=True)
@@ -62,6 +77,8 @@ class Reading:
     ingredient: CanonicalIngredient
     is_new: bool = False
     gone: bool = False
+    # What was bought goes on top of what the pantry holds, and the form asks for only that.
+    adds: bool = False
     # In base units. None for food that is gone, and for "still there" with no amount.
     level: float | None = None
     # ``level`` is one usual pack, because nobody said how much.
@@ -84,7 +101,7 @@ class Reading:
     @property
     def is_same(self) -> bool:
         """Accepting it would leave the pantry as it is."""
-        if self.question or self.assumed:
+        if self.question or self.assumed or self.adds:
             return False
         if self.gone:
             return self.held <= 0
@@ -144,20 +161,74 @@ def read_waiting(session: Session, user_id: int) -> list[Reading]:
     if not rows:
         return []
     matcher = IngredientMatcher(session)
+    sent_twice = _sent_twice(rows)
     by_food: dict[int | str, list[PantrySuggestion]] = {}
     for row in rows:
         food = matcher.match_exact(row.food).ingredient_id or plain_name(row.food)
         by_food.setdefault(food, []).append(row)
-    known, held = _pantry_of(session, user_id, [key for key in by_food if isinstance(key, int)])
+    food_ids = [key for key in by_food if isinstance(key, int)]
+    known, held = _pantry_of(session, user_id, food_ids)
+    stocked = _lately_bought(session, user_id, food_ids)
     readings = [
-        _read(
-            tuple(group),
-            known.get(food) if isinstance(food, int) else None,
-            held.get(food, 0.0) if isinstance(food, int) else 0.0,
+        _ask_if_counted(
+            _read(
+                tuple(group),
+                known.get(food) if isinstance(food, int) else None,
+                held.get(food, 0.0) if isinstance(food, int) else 0.0,
+                sent_twice,
+            ),
+            stocked.get(food) if isinstance(food, int) else None,
+            sent_twice,
         )
         for food, group in by_food.items()
     ]
     return sorted(readings, key=lambda reading: reading.suggestion.id)
+
+
+def _sent_twice(rows: Sequence[PantrySuggestion]) -> frozenset[datetime]:
+    """Looks that say again, word for word, what was bought: one receipt, not two."""
+    said: set[tuple] = set()
+    again: set[datetime] = set()
+    for look, group in groupby(rows, key=_look_of):
+        bought = sorted(
+            (plain_name(row.food), row.amount or 0.0, row.unit or "")
+            for row in group
+            if row.status == BOUGHT
+        )
+        if bought and tuple(bought) in said:
+            again.add(look)
+        said.add(tuple(bought))
+    return frozenset(again)
+
+
+def _lately_bought(session: Session, user_id: int, food_ids: Sequence[int]) -> dict[int, date]:
+    when = session.execute(
+        live_events(user_id)
+        .with_only_columns(InventoryEvent.ingredient_id, InventoryEvent.occurred_at)
+        .where(
+            InventoryEvent.ingredient_id.in_(food_ids),
+            InventoryEvent.reason == EventReason.PURCHASE,
+            InventoryEvent.occurred_at >= utcnow() - SAME_SHOP,
+        )
+        .order_by(InventoryEvent.occurred_at)
+    )
+    return {food: local_date(aware(moment)) for food, moment in when}
+
+
+def _ask_if_counted(
+    reading: Reading, stocked: date | None, sent_twice: frozenset[datetime]
+) -> Reading:
+    """Counting one shop twice looks right on the shelf list, so a person has to say."""
+    if not reading.adds:
+        return reading
+    receipts = {_look_of(row) for row in reading.rows if row.status == BOUGHT} - sent_twice
+    if len(receipts) > 1:
+        question = "An earlier reply said you bought this too. How much did you buy in all?"
+        return replace(reading, question=question)
+    if stocked is not None:
+        same = f"You put this in stock on {stocked:%-d %B}. Skip it if that was the same shop."
+        return replace(reading, question=f"{same} {reading.question}".strip())
+    return reading
 
 
 def read_as_typed(
@@ -165,7 +236,8 @@ def read_as_typed(
 ) -> Reading:
     """The person's own words for it, which replace everything the AI said."""
     row = reading.suggestion
-    row.food, row.amount, row.unit, row.status = food, amount, unit, HAVE
+    row.food, row.amount, row.unit = food, amount, unit
+    row.status = BOUGHT if reading.adds else HAVE
     # A look of its own, so an undo does not add it to what the AI counted beside it.
     row.created_at = utcnow()
     found = IngredientMatcher(session).match_exact(food).ingredient_id
@@ -189,38 +261,52 @@ def _pantry_of(
 
 
 def _read(
-    rows: tuple[PantrySuggestion, ...], known: CanonicalIngredient | None, held: float
+    rows: tuple[PantrySuggestion, ...],
+    known: CanonicalIngredient | None,
+    held: float,
+    sent_twice: frozenset[datetime] = frozenset(),
 ) -> Reading:
     seen: tuple[PantrySuggestion, ...] = ()
     counted: tuple[PantrySuggestion, ...] = ()
+    bought: tuple[PantrySuggestion, ...] = ()
     ran_out = False
-    for _look, group in groupby(rows, key=_look_of):
+    for look, group in groupby(rows, key=_look_of):
         # An AI that lists one food twice in one place repeated itself. In two places, or
         # under two names, there is more of it.
         seen = tuple({(plain_name(row.food), row.place): row for row in group}.values())
         there = [row for row in seen if row.status == HAVE]
         measured = tuple(row for row in there if row.amount is not None)
-        if not there:
-            counted, ran_out = (), True
-        elif measured:
-            counted, ran_out = measured, False
+        purchases = tuple(row for row in seen if row.status == BOUGHT)
+        if measured:
+            counted, bought, ran_out = measured, (), False
+        elif purchases:
+            bought = bought if look in sent_twice else purchases
+        elif not there:
+            counted, bought, ran_out = (), (), True
 
     ingredient = known or CanonicalIngredient(name=rows[-1].food, base_unit="count")
-    reading = Reading(rows, seen, counted, ingredient, is_new=known is None, held=held)
+    adds = bool(bought) and not counted and not ran_out
+    parts = counted + bought
+    reading = Reading(
+        rows, seen, tuple(row for row in parts if row.amount is not None), ingredient,
+        is_new=known is None, held=held, adds=adds,
+    )
     if all(row.status == GONE for row in seen):
         return replace(reading, gone=True)
-    if not counted:
-        if held >= smallest_stock(ingredient.base_unit) and not ran_out:
-            return reading
-        pack = usual_pack(ingredient)
-        if not pack:
-            counted_food = known is not None and known.base_unit == "count"
-            return replace(reading, question=HOW_MANY if counted_food else HOW_MUCH)
+    pack = usual_pack(ingredient)
+    if not parts and held >= smallest_stock(ingredient.base_unit) and not ran_out:
+        return reading
+    if not pack and (not parts or any(row.amount is None for row in parts)):
+        counted_food = known is not None and known.base_unit == "count"
+        return replace(reading, question=HOW_MANY if counted_food else HOW_MUCH)
+    if not parts:
         return replace(reading, level=pack, assumed=True)
     try:
         if known is None:
-            ingredient.base_unit = _base_unit_of_new(counted[0].unit)
-        level = sum(_in_base_units(row, ingredient) for row in counted)
+            ingredient.base_unit = _base_unit_of_new(parts[0].unit)
+        amount = sum(
+            pack if row.amount is None else _in_base_units(row, ingredient) for row in parts
+        )
     except NeedsPackage as exc:
         question = f"How much is in one {exc.word}? Enter an amount like 12 oz."
         return replace(reading, question=question)
@@ -228,11 +314,13 @@ def _read(
         return replace(reading, question=str(exc))
     except UnitConversionError:
         return replace(reading, question=HOW_MUCH)
-    if is_unlikely_amount(ingredient, level):
-        return replace(
-            reading, level=level, question="That is a lot. Is it right?", unlikely=True
-        )
-    return replace(reading, level=level)
+    reading = replace(
+        reading, level=amount + (held if adds else 0.0),
+        assumed=any(row.amount is None for row in parts),
+    )
+    if is_unlikely_amount(ingredient, amount):
+        return replace(reading, question="That is a lot. Is it right?", unlikely=True)
+    return reading
 
 
 def _look_of(row: PantrySuggestion) -> datetime:
@@ -280,7 +368,14 @@ def accept(
                 session, suggestion.food, base_unit=ingredient.base_unit
             )
         _shelve(session, user_id, ingredient, suggestion.place, is_new=reading.held <= 0)
-        event = set_level(session, user_id, ingredient, reading.level, guess=not stated)
+        if reading.adds:
+            event = record_event(
+                session, user_id, ingredient, reason=EventReason.PURCHASE,
+                delta=reading.level - reading.held,
+                event_confidence=1.0 if stated else INFERRED_PURCHASE_CONFIDENCE,
+            )
+        else:
+            event = set_level(session, user_id, ingredient, reading.level, guess=not stated)
     if event is not None:
         event.source_ref = f"suggestion:{suggestion.id}"
         event.note = f"suggested by {suggestion.source}"
@@ -314,7 +409,9 @@ def _resolve(session: Session, reading: Reading, event: InventoryEvent | None) -
     session.flush()
 
 
-def undo(session: Session, user_id: int, suggestion_ids: Sequence[int]) -> int:
+def undo(
+    session: Session, user_id: int, suggestion_ids: Sequence[int]
+) -> list[InventoryEvent]:
     """Put suggestions back to waiting and take their changes out of the pantry."""
     rows = session.scalars(
         select(PantrySuggestion).where(
@@ -323,12 +420,14 @@ def undo(session: Session, user_id: int, suggestion_ids: Sequence[int]) -> int:
             PantrySuggestion.resolved_at.is_not(None),
         )
     ).all()
-    void_events(session, user_id, [row.event_id for row in rows if row.event_id is not None])
+    voided = void_events(
+        session, user_id, [row.event_id for row in rows if row.event_id is not None]
+    )
     for row in rows:
         row.resolved_at = None
         row.event_id = None
     session.flush()
-    return len(rows)
+    return voided
 
 
 def applied_since(session: Session, user_id: int, since: datetime) -> list[Applied]:

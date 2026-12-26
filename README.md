@@ -56,7 +56,8 @@ fills a throwaway database.
    thighs", not "680 g of chicken").
 4. **Cook**, and the pantry is debited for you.
 
-When the pantry has drifted, show an AI app your fridge. Its reply, pasted in or sent through
+When the pantry has drifted, show an AI app your fridge, or the receipt from a shop you did
+without the list. Its reply, pasted in or sent through
 the [connector](docs/RUNNING.md#let-an-ai-app-reach-the-hosted-pantry), becomes a list of
 suggested changes to accept or skip.
 

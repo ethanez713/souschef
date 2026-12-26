@@ -19,7 +19,7 @@ class PantrySuggestion(Base, OwnedMixin):
 
     __tablename__ = "pantry_suggestion"
     __table_args__ = (
-        CheckConstraint("status IN ('have', 'gone')", name="status"),
+        CheckConstraint("status IN ('have', 'gone', 'bought')", name="status"),
         CheckConstraint("amount IS NULL OR amount > 0", name="amount"),
     )
 
@@ -29,7 +29,7 @@ class PantrySuggestion(Base, OwnedMixin):
     source: Mapped[str] = mapped_column()
     food: Mapped[str] = mapped_column()
     status: Mapped[str] = mapped_column()
-    # All there is, in `unit` as the AI wrote it. None: it could not tell.
+    # All there is, or what was bought, in `unit` as the AI wrote it. None: it could not tell.
     amount: Mapped[float | None] = mapped_column(Float)
     unit: Mapped[str | None] = mapped_column()
     place: Mapped[str | None] = mapped_column()

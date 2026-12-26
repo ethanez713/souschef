@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tests.helpers import ing
 
-from souschef.core.inventory import get_or_create_item, pantry_view, set_level
+from souschef.core.inventory import get_or_create_item, pantry_view, set_level, usual_pack
 from souschef.core.suggestion_format import (
     CHANGES_SCHEMA,
     EXAMPLE_SOURCE,
@@ -31,6 +31,7 @@ from souschef.core.suggestions import (
     undo,
 )
 from souschef.models import CanonicalIngredient, InventoryEvent, PantrySuggestion, User
+from souschef.planning.shopping import live_list
 
 PAGE = "/pantry/suggestions"
 
@@ -87,7 +88,7 @@ class TestFormat:
         question = paste_instructions(["eggs"])
         _source, changes = parse_paste(question.replace(EXAMPLE_SOURCE, "Claude"))
         assert [(change.food, change.status) for change in changes] == [
-            ("eggs", "have"), ("milk", "have"), ("butter", "gone"),
+            ("eggs", "have"), ("milk", "have"), ("butter", "gone"), ("rice", "bought"),
         ]
 
     def test_a_reply_that_was_cut_short_says_so(self) -> None:
@@ -121,6 +122,7 @@ class TestFormat:
             [{"food": "  ", "status": "have"}],
             [{"food": "eggs"}],
             [{"food": "eggs", "status": "deleted"}],
+            [{"food": "eggs", "status": "bought", "amount": 0}],
             [{"food": "eggs", "status": "have", "amount": "6"}],
             [{"food": "eggs", "status": "have", "amount": True}],
             [{"food": "eggs", "status": "have", "amount": -1}],
@@ -350,7 +352,8 @@ class TestSeveralLooks:
         eggs = look(Change("eggs", "have", 6))["eggs"]
         accept(seeded_session, eggs)
         assert read_waiting(seeded_session, user.id) == []
-        assert undo(seeded_session, user.id, [row.id for row in eggs.rows]) == 2
+        assert len(undo(seeded_session, user.id, [row.id for row in eggs.rows])) == 1
+        assert len(read_waiting(seeded_session, user.id)[0].rows) == 2
         assert read_waiting(seeded_session, user.id)[0].level == 6
 
     def test_an_answer_is_not_added_to_the_ai_s_count_after_undo(
@@ -364,6 +367,107 @@ class TestSeveralLooks:
         accept(seeded_session, typed, stated=True)
         undo(seeded_session, user.id, [row.id for row in typed.rows])
         assert [reading.level for reading in read_waiting(seeded_session, user.id)] == [3]
+
+
+class TestWhatWasBought:
+    """A receipt says what came in, not what there is."""
+
+    @pytest.fixture
+    def four_eggs(self, session: Session, user: User) -> None:
+        set_level(session, user.id, ing(session, "eggs"), 4)
+        session.commit()
+
+    def _accept(self, client: TestClient, session: Session, user: User, food: str) -> str:
+        return client.post(f"{PAGE}/accept", data={"ids": _waiting(session, user)[food]}).text
+
+    def test_it_is_added_to_what_is_there_and_undo_takes_it_back_out(
+        self, client: TestClient, session: Session, user: User, four_eggs: None
+    ) -> None:
+        page = _paste(client, {"food": "eggs", "status": "bought", "amount": 12})
+        assert "Bought 1 dozen" in page and "you have 4 eggs" in page
+        done = self._accept(client, session, user, "eggs")
+        assert _levels(session, user)["eggs"] == 16
+        assert "was 4 eggs" in done
+        _undo(client, done)
+        assert _levels(session, user)["eggs"] == 4
+
+    def test_no_amount_is_one_usual_pack_more(
+        self, client: TestClient, session: Session, user: User
+    ) -> None:
+        set_level(session, user.id, ing(session, "penne"), 100)
+        session.commit()
+        assert "the usual pack" in _paste(client, {"food": "penne", "status": "bought"})
+        self._accept(client, session, user, "penne")
+        assert _levels(session, user)["penne"] == 100 + usual_pack(ing(session, "penne"))
+
+    def test_the_same_receipt_sent_twice_counts_once(
+        self, client: TestClient, session: Session, user: User, four_eggs: None
+    ) -> None:
+        receipt = ({"food": "eggs", "status": "bought", "amount": 12},
+                   {"food": "tomato", "status": "bought", "amount": 3})
+        _paste(client, *receipt)
+        _paste(client, *receipt)
+        self._accept(client, session, user, "eggs")
+        assert _levels(session, user)["eggs"] == 16
+        assert set(_waiting(session, user)) == {"tomato"}
+
+    def test_two_different_receipts_ask_for_the_total(
+        self, client: TestClient, session: Session, user: User, four_eggs: None
+    ) -> None:
+        _paste(client, {"food": "eggs", "status": "bought", "amount": 12})
+        page = _paste(client, {"food": "eggs", "status": "bought", "amount": 6})
+        assert "How much did you buy in all?" in page
+        row = _waiting(session, user)["eggs"]
+        client.post(f"{PAGE}/accept", data={"ids": row})
+        assert _levels(session, user)["eggs"] == 4
+        client.post(f"{PAGE}/{row}/accept", data={"food": "eggs", "quantity": "18"})
+        assert _levels(session, user)["eggs"] == 22
+
+    def test_a_receipt_sent_again_after_it_was_accepted_asks_first(
+        self, client: TestClient, session: Session, user: User, four_eggs: None
+    ) -> None:
+        receipt = {"food": "eggs", "status": "bought", "amount": 12}
+        _paste(client, receipt)
+        self._accept(client, session, user, "eggs")
+        assert "Skip it if that was the same shop." in _paste(client, receipt)
+        self._accept(client, session, user, "eggs")
+        assert _levels(session, user)["eggs"] == 16
+        url = f"{PAGE}/{_waiting(session, user)['eggs']}/accept"
+        client.post(url, data={"food": "eggs", "quantity": "12"})
+        assert _levels(session, user)["eggs"] == 28
+
+    def test_a_look_at_the_shelf_after_the_receipt_is_the_whole_amount(
+        self, client: TestClient, session: Session, user: User, four_eggs: None
+    ) -> None:
+        _paste(client, {"food": "eggs", "status": "bought", "amount": 12})
+        _paste(client, {"food": "eggs", "status": "have", "amount": 15})
+        self._accept(client, session, user, "eggs")
+        assert _levels(session, user)["eggs"] == 15
+
+    def test_a_receipt_after_a_look_at_the_shelf_is_on_top_of_it(
+        self, client: TestClient, session: Session, user: User, four_eggs: None
+    ) -> None:
+        _paste(client, {"food": "eggs", "status": "gone"})
+        _paste(client, {"food": "eggs", "status": "bought", "amount": 12})
+        self._accept(client, session, user, "eggs")
+        assert _levels(session, user)["eggs"] == 12
+
+    def test_a_ticked_shop_line_is_not_bought_a_second_time(
+        self, client: TestClient, session: Session, user: User, four_eggs: None
+    ) -> None:
+        client.post("/shopping/add", data={"name": "eggs", "amount": "12"})
+        line = next(row for row in live_list(session, user.id).items if row.label == "eggs")
+        line.is_checked = True
+        session.commit()
+        _paste(client, {"food": "eggs", "status": "bought", "amount": 12})
+        done = self._accept(client, session, user, "eggs")
+        client.post("/shopping/stock")
+        assert _levels(session, user)["eggs"] == 16
+        _undo(client, done)
+        assert _levels(session, user)["eggs"] == 4
+        session.expire_all()
+        line = next(row for row in live_list(session, user.id).items if row.label == "eggs")
+        assert not line.is_stocked and not line.is_skipped
 
 
 class TestWhatAFoodIs:

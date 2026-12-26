@@ -12,7 +12,8 @@ from souschef.config import local_today
 from souschef.core.inventory import PantryView
 from souschef.core.units import smallest_stock
 from souschef.models import AppSetting, MealPlanEntry, Recipe, ShoppingList, User
-from souschef.planning.shopping import build_shopping_list
+from souschef.models.planning import ItemSource
+from souschef.planning.shopping import build_shopping_list, live_list
 from souschef.web.forms import whole_number
 
 PLAN_DAYS = 10
@@ -40,6 +41,34 @@ def horizon() -> tuple[date, date]:
 def sync_shopping(db: Session, user_id: int) -> ShoppingList:
     start, end = horizon()
     return build_shopping_list(db, user_id, covers_from=start, covers_to=end)
+
+
+def restore_stocked_rows(db: Session, user_id: int, ingredient_ids: set[int]) -> None:
+    """Clear the stock mark, then rebuild so a covered line can come back ticked.
+
+    Stocking rebuilds and drops a recipe row once the purchase covers it. The
+    row is gone, so the tick it had is put on the row the rebuild creates.
+    A row that is still on the list keeps whatever tick the shopper left.
+    """
+    listing = live_list(db, user_id)
+    still_there: set[int] = set()
+    if listing is not None:
+        for item in listing.items:
+            if item.ingredient_id in ingredient_ids:
+                if item.is_stocked and item.source == ItemSource.MANUAL:
+                    item.is_skipped = False
+                item.is_stocked = False
+                if item.ingredient_id is not None:
+                    still_there.add(item.ingredient_id)
+        db.flush()
+    rebuilt = sync_shopping(db, user_id)
+    for item in rebuilt.items:
+        if item.ingredient_id not in ingredient_ids or item.is_skipped:
+            continue
+        item.is_stocked = False
+        if item.ingredient_id not in still_there:
+            item.is_checked = True
+    db.flush()
 
 
 def owned[Row: (Recipe, MealPlanEntry)](

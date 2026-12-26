@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from souschef.config import local_date
+from souschef.core.belief import aware
 from souschef.core.inventory import pantry_view
 from souschef.core.suggestion_format import (
     LONGEST,
@@ -35,10 +36,17 @@ from souschef.core.suggestions import (
 )
 from souschef.core.units import InputUnitError, parse_amount, smallest_stock
 from souschef.db import get_db
-from souschef.models import CanonicalIngredient, InventoryEvent, PantrySuggestion, User
+from souschef.models import (
+    CanonicalIngredient,
+    EventReason,
+    InventoryEvent,
+    PantrySuggestion,
+    User,
+)
 from souschef.models.base import utcnow
+from souschef.planning.shopping import settle_bought_lines
 from souschef.web import auth
-from souschef.web.common import sync_shopping
+from souschef.web.common import restore_stocked_rows, sync_shopping
 from souschef.web.suggested import suggested_title
 from souschef.web.templating import render, stock_amount, viewer_units
 
@@ -102,10 +110,16 @@ def _line(reading: Reading, user: User) -> Line:
     names, known_as = reading.foods, plain_name(food.name)
     if reading.gone:
         said = "None left"
+    elif reading.level is not None and reading.adds:
+        usual = ", the usual pack" if reading.assumed else ""
+        said = f"Bought {_amount(user, food, reading.level - reading.held)}{usual}"
     elif reading.level is not None and reading.assumed:
         said = f"{_amount(user, food, reading.level)}, the usual pack"
     elif reading.level is not None:
         said = _amount(user, food, reading.level)
+    elif reading.adds:
+        amount = " + ".join(filter(None, map(_as_written, reading.counted)))
+        said = f"Bought {amount}".strip()
     else:
         said = " + ".join(filter(None, map(_as_written, reading.counted))) or (
             "Some" if reading.question else "Still there"
@@ -170,7 +184,7 @@ def _page(
         request,
         "suggestions.html",
         title=suggested_title(rows) if rows else "Update from an AI chat",
-        since=local_date(min(row.created_at for row in rows)) if rows else None,
+        since=local_date(aware(min(row.created_at for row in rows))) if rows else None,
         lines=lines,
         groups=[
             ("", [line for line in lines if not line.reading.is_same]),
@@ -225,6 +239,19 @@ def _shown(db: Session, user: User, ids: str) -> list[Reading]:
     return [r for r in read_waiting(db, user.id) if r.suggestion.id in shown]
 
 
+def _bought_in(events: Iterable[InventoryEvent | None]) -> set[int]:
+    return {
+        event.ingredient_id
+        for event in events
+        if event is not None and event.reason == EventReason.PURCHASE
+    }
+
+
+def _update_shopping(db: Session, user: User, events: Iterable[InventoryEvent | None]) -> None:
+    settle_bought_lines(db, user.id, _bought_in(events))
+    sync_shopping(db, user.id)
+
+
 def _back(done: Sequence[Reading] = ()) -> RedirectResponse:
     ids = ",".join(str(row.id) for reading in done for row in reading.rows)
     query = f"?done={ids}" if ids else ""
@@ -263,9 +290,7 @@ def accept_shown(
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     done = [reading for reading in _shown(db, user, ids) if not reading.question]
-    for reading in done:
-        accept(db, reading)
-    sync_shopping(db, user.id)
+    _update_shopping(db, user, [accept(db, reading) for reading in done])
     return _back(done)
 
 
@@ -287,8 +312,9 @@ def undo_suggestions(
     user: User = Depends(auth.current_user),
     db: Session = Depends(get_db, scope="function"),
 ) -> Response:
-    if undo(db, user.id, _ids(ids)):
-        sync_shopping(db, user.id)
+    undone = undo(db, user.id, _ids(ids))
+    if undone:
+        restore_stocked_rows(db, user.id, _bought_in(undone))
     return _back()
 
 
@@ -331,6 +357,5 @@ def accept_as_typed(
         return ask(reading.question, entry)
     if reading.question and not reading.unlikely:
         return ask(reading.question)
-    accept(db, reading, stated=True)
-    sync_shopping(db, user.id)
+    _update_shopping(db, user, [accept(db, reading, stated=True)])
     return _back([reading])

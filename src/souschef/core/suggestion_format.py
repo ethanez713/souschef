@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from typing import Any
 
 PLACES = ("fridge", "freezer", "pantry", "other")
-HAVE, GONE = "have", "gone"
+HAVE, GONE, BOUGHT = "have", "gone", "bought"
+STATUSES = (HAVE, GONE, BOUGHT)
 EXAMPLE_SOURCE = "your name, such as Claude"
 COUNT_RULE = (
     "Use count only for food counted one by one, such as eggs or apples. For a jar, bottle, "
@@ -21,6 +22,12 @@ COUNT_RULE = (
 VIDEO_RULE = (
     "In a video, go by how things stand at the end. Food taken out and not put back is gone; "
     "food only held up to show, or out of view, isn't."
+)
+RECEIPT_RULE = (
+    "For a receipt or an order, use status bought, with only what was bought as the amount: it is "
+    "added to what is already there. Multiply packs by their size, so 2 bags of 1 lb is 2 lb, and "
+    "estimate a size that isn't printed. Spell out shortened names. Leave out anything that isn't "
+    "food, and anything refunded."
 )
 
 MOST_CHANGES = 100
@@ -43,16 +50,19 @@ CHANGES_SCHEMA: dict[str, Any] = {
             },
             "status": {
                 "type": "string",
-                "enum": [HAVE, GONE],
-                "description": "gone only when you know there is none left.",
+                "enum": list(STATUSES),
+                "description": (
+                    "have for food you can see, bought for food on a receipt or order, and gone "
+                    "only when you know there is none left."
+                ),
             },
             "amount": {
                 "type": "number",
                 "exclusiveMinimum": 0,
                 "maximum": MOST_AMOUNT,
                 "description": (
-                    "All there is of it, not the change. A rough estimate is fine. "
-                    "Leave out if you can't tell."
+                    "All there is of it, not the change. With status bought, only what was "
+                    "bought. A rough estimate is fine. Leave out if you can't tell."
                 ),
             },
             "unit": {
@@ -102,12 +112,14 @@ def _change(number: int, entry: object) -> Change:
     if food is None:
         raise FormatError(f"Change {number} has no food name.")
     status = entry.get("status")
-    if status not in (HAVE, GONE):
-        raise FormatError(f"Change {number} ({food}): status is '{HAVE}' or '{GONE}'.")
+    if status not in STATUSES:
+        raise FormatError(f"Change {number} ({food}): status is one of {', '.join(STATUSES)}.")
     place = entry.get("place")
     if place is not None and place not in PLACES:
         raise FormatError(f"Change {number} ({food}): place is one of {', '.join(PLACES)}.")
     amount = _amount(entry.get("amount"), number, food)
+    if status == BOUGHT and amount == 0:
+        raise FormatError(f"Change {number} ({food}): bought needs an amount above zero, or none.")
     return Change(
         food=food,
         status=GONE if amount == 0 else status,
@@ -150,8 +162,8 @@ def parse_paste(text: str) -> tuple[str, list[Change]]:
     block = _block_in(text)
     if block is None and EXAMPLE_SOURCE in text:
         raise FormatError(
-            "That is the question for the AI. Send it to the AI with your photo or video, "
-            "then paste its reply here."
+            "That is the question for the AI. Send it to the AI with your photo, video or "
+            "receipt, then paste its reply here."
         )
     if block is None and '"changes"' in text:
         raise FormatError("That reply looks cut short. Copy all of it and paste it again.")
@@ -190,6 +202,7 @@ def paste_instructions(foods: list[str]) -> str:
             {"food": "eggs", "status": HAVE, "amount": 6, "unit": "count", "place": "fridge"},
             {"food": "milk", "status": HAVE, "amount": 2, "unit": "cups", "note": "half a carton"},
             {"food": "butter", "status": GONE},
+            {"food": "rice", "status": BOUGHT, "amount": 2, "unit": "lb"},
         ],
     }
     lines = [
@@ -197,13 +210,14 @@ def paste_instructions(foods: list[str]) -> str:
         "then reply with one JSON code block in this form:",
         json.dumps(example, ensure_ascii=False, indent=2),
         "",
-        "- amount is all there is of that food, not the change. A rough estimate is fine. "
-        "Leave it out if you can't tell.",
+        "- amount is all there is of that food, not the change, unless the status is bought. "
+        "A rough estimate is fine. Leave it out if you can't tell.",
         f"- unit is count, g, kg, oz, lb, ml, l, cups, tbsp or tsp. {COUNT_RULE}",
         f"- place is {', '.join(PLACES)}.",
         "- status is gone only when I say so or you can see it is empty. "
         "Don't mention food you simply can't see.",
         f"- {VIDEO_RULE}",
+        f"- {RECEIPT_RULE}",
         f"- At most {MOST_CHANGES} changes, one per food, with plain names and no brands.",
     ]
     if foods:

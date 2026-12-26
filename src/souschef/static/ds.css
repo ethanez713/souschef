@@ -1,5 +1,7 @@
 /* Ethan design system tokens, concatenated from ethan_design_system/tokens/ (fonts excluded: see fonts/fonts.css). Values change in the design system, not here. */
-:root,[data-theme="light"]{
+:root,[data-theme="light"],[data-theme="auto"]{
+color-scheme:light;
+
 /* --- Neutrals: warm dark grey through off-white. No pure black, no pure white. --- */
 --ink-900:#211D18;--ink-800:#2E2924;--ink-700:#3E3830;--ink-600:#574F45;--ink-500:#70685B;--ink-400:#93897A;--ink-300:#B5AC9C;--ink-200:#D8D1C5;--ink-100:#E8E2D8;--ink-050:#F2EFE8;
 
@@ -50,9 +52,9 @@
 
 --border-subtle:var(--ink-100);
 --border-default:var(--ink-200);
---border-strong:var(--ink-300);
+--border-strong:var(--ink-400);/* the outline of an unticked control: 300 is under 3:1 on a card */
 --border-accent:var(--orange-500);
---focus-ring:var(--orange-500);
+--focus-ring:var(--accent);/* --orange-500 is under 3:1 on --paper-2 */
 
 --accent:#AF5A1D;/* --orange-500's hue taken down until --on-accent clears 4.5:1 */
 --accent-hover:#A0531B;/* the accent label is white, so states darken — same direction in both themes */
@@ -131,7 +133,7 @@ color-scheme:dark;
 --ink-900:#F7F4ED;--ink-800:#E8E3DA;--ink-700:#D6D0C5;--ink-600:#B4AEA2;--ink-500:#A59E90;--ink-400:#7F7869;--ink-300:#6B6457;--ink-200:#504A3F;--ink-100:#3A352C;--ink-050:#322E25;
 
 /* ORANGE — --orange-500 is the same #DD7A32 as light and marks without a label; a
-   labelled fill uses --accent. The low steps are soft fills: L .285-.365 at oklch C/L <=.09 (see Category tints). */
+   labelled fill uses --accent. The low steps are soft fills: L .32-.40 at oklch C/L <=.09 (see Category tints). */
 --orange-700:#F6C08B;--orange-600:#EE9E4E;--orange-500:#DD7A32;--orange-400:#C4682A;--orange-200:#54453A;--orange-100:#403529;--orange-050:#3A3029;
 
 /* SEMANTIC HUES — 600 for text and icons, 500 for fills and dots, 100 for soft backgrounds.
@@ -177,7 +179,7 @@ color-scheme:dark;
 
 --border-subtle:var(--ink-100);
 --border-default:var(--ink-200);
---border-strong:var(--ink-300);
+--border-strong:var(--ink-400);/* the outline of an unticked control: 300 is under 3:1 on a card */
 --border-accent:var(--orange-500);
 --focus-ring:var(--orange-500);
 
@@ -209,7 +211,7 @@ color-scheme:dark;
 --shadow-2:0 3px 10px rgba(0,0,0,.48),0 0 0 1px rgba(247,244,237,.08);
 --shadow-3:0 16px 38px -12px rgba(0,0,0,.66),0 0 0 1px rgba(247,244,237,.10);
 --shadow-inset:inset 0 1px 0 rgba(247,244,237,.06);
---ring-focus:0 0 0 2px var(--paper-1),0 0 0 4px color-mix(in oklch,var(--focus-ring) 60%,transparent);
+--ring-focus:0 0 0 2px var(--paper-1),0 0 0 4px var(--focus-ring);
 --scrim:rgba(8,7,5,.66)/* @kind color */;
 
 
@@ -225,7 +227,7 @@ color-scheme:dark;
      relative chroma (oklch C/L)  <= .09, past which a dark fill becomes a coloured panel
    Absolute chroma does not predict the second: the same C is a whisper at L .94 and a
    block at L .28, so a light tint's chroma cannot be copied into dark. These sit at
-   L .310, C/L .02-.06. The solid step doubles as the label and 2px left border on its
+   L .32-.34, C/L .02-.08. The solid step doubles as the label and 2px left border on its
    own soft fill, so it sits mid-ramp and clears 4.5:1 there. */
 --tint-azure:#7FB8D6;--tint-azure-soft:#2E383F;
 --tint-jade:#7FCCAA;--tint-jade-soft:#2E3A35;
@@ -250,7 +252,7 @@ color-scheme:dark;
 --ink-900:#F7F4ED;--ink-800:#E8E3DA;--ink-700:#D6D0C5;--ink-600:#B4AEA2;--ink-500:#A59E90;--ink-400:#7F7869;--ink-300:#6B6457;--ink-200:#504A3F;--ink-100:#3A352C;--ink-050:#322E25;
 
 /* ORANGE — --orange-500 is the same #DD7A32 as light and marks without a label; a
-   labelled fill uses --accent. The low steps are soft fills: L .285-.365 at oklch C/L <=.09 (see Category tints). */
+   labelled fill uses --accent. The low steps are soft fills: L .32-.40 at oklch C/L <=.09 (see Category tints). */
 --orange-700:#F6C08B;--orange-600:#EE9E4E;--orange-500:#DD7A32;--orange-400:#C4682A;--orange-200:#54453A;--orange-100:#403529;--orange-050:#3A3029;
 
 /* SEMANTIC HUES — 600 for text and icons, 500 for fills and dots, 100 for soft backgrounds.
@@ -296,7 +298,7 @@ color-scheme:dark;
 
 --border-subtle:var(--ink-100);
 --border-default:var(--ink-200);
---border-strong:var(--ink-300);
+--border-strong:var(--ink-400);/* the outline of an unticked control: 300 is under 3:1 on a card */
 --border-accent:var(--orange-500);
 --focus-ring:var(--orange-500);
 
@@ -328,7 +330,7 @@ color-scheme:dark;
 --shadow-2:0 3px 10px rgba(0,0,0,.48),0 0 0 1px rgba(247,244,237,.08);
 --shadow-3:0 16px 38px -12px rgba(0,0,0,.66),0 0 0 1px rgba(247,244,237,.10);
 --shadow-inset:inset 0 1px 0 rgba(247,244,237,.06);
---ring-focus:0 0 0 2px var(--paper-1),0 0 0 4px color-mix(in oklch,var(--focus-ring) 60%,transparent);
+--ring-focus:0 0 0 2px var(--paper-1),0 0 0 4px var(--focus-ring);
 --scrim:rgba(8,7,5,.66)/* @kind color */;
 
 
@@ -344,7 +346,7 @@ color-scheme:dark;
      relative chroma (oklch C/L)  <= .09, past which a dark fill becomes a coloured panel
    Absolute chroma does not predict the second: the same C is a whisper at L .94 and a
    block at L .28, so a light tint's chroma cannot be copied into dark. These sit at
-   L .310, C/L .02-.06. The solid step doubles as the label and 2px left border on its
+   L .32-.34, C/L .02-.08. The solid step doubles as the label and 2px left border on its
    own soft fill, so it sits mid-ramp and clears 4.5:1 there. */
 --tint-azure:#7FB8D6;--tint-azure-soft:#2E383F;
 --tint-jade:#7FCCAA;--tint-jade-soft:#2E3A35;
@@ -406,7 +408,7 @@ color-scheme:dark;
 --r-control:7px;--r-card:10px;--r-sheet:14px;--r-chip:999px;
 }
 
-:root,[data-theme="light"]{
+:root,[data-theme="light"],[data-theme="auto"]{
 /* Borders do the work; shadows are near-invisible and warm-tinted. */
 --shadow-none:none;
 --shadow-hairline:0 1px 0 rgba(33,29,24,.04);
@@ -414,7 +416,7 @@ color-scheme:dark;
 --shadow-2:0 2px 6px rgba(33,29,24,.06),0 0 0 1px rgba(33,29,24,.05);
 --shadow-3:0 10px 28px -8px rgba(33,29,24,.16),0 0 0 1px rgba(33,29,24,.06);
 --shadow-inset:inset 0 1px 0 rgba(253,252,249,.6);
---ring-focus:0 0 0 2px var(--paper-1),0 0 0 4px color-mix(in oklch,var(--focus-ring) 55%,transparent);
+--ring-focus:0 0 0 2px var(--paper-1),0 0 0 4px var(--focus-ring);
 --blur-sheet:saturate(140%) blur(12px)/* @kind other */;
 --scrim:rgba(33,29,24,.32)/* @kind color */;
 }
@@ -436,7 +438,10 @@ p{margin:0}
 a{color:var(--text-link);text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:color-mix(in oklch,var(--underline-ink) 45%,transparent);text-underline-offset:2px}
 a:hover{color:var(--text-link-hover);text-decoration-color:var(--underline-ink)}
 button,input,select,textarea{font-family:var(--font-ui);font-size:inherit;line-height:inherit;color:inherit}
-:focus-visible{outline:none;box-shadow:var(--ring-focus)}
+/* An outline, not a shadow: components set box-shadow inline, which would beat a ring drawn here,
+   and forced-colors mode drops shadows. The second rule rings the drawn box beside the visually
+   hidden input in Checkbox, Radio and Switch. */
+:focus-visible,:is([type=checkbox],[type=radio]):focus-visible+span{outline:2px solid var(--focus-ring);outline-offset:2px}
 ::selection{background:var(--marker);color:var(--ink-900)}
 code,kbd,pre{font-family:var(--font-mono);font-size:var(--fs-body-sm)}
 hr{border:0;border-top:1px solid var(--ink-rule);margin:var(--sp-5) 0}
